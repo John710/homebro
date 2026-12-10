@@ -14,3 +14,5 @@ versions — [Semantic Versioning](https://semver.org/).
   start/stop/restart actions are allowed only with `AGENT_ALLOW_ACTIONS=1`.
 - Optional token protection (`AGENT_TOKEN`), accepted as a bearer header or a query parameter.
 - A standalone image (`node:26-alpine`, non-root, no dependencies) and a sample `docker-compose.yml`.
+- The image is published to GHCR for `linux/amd64` and `linux/arm64` on a version tag
+  (`.github/workflows/docker.yml`), so the same tag installs on a Raspberry Pi and on an amd64 host.

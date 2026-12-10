@@ -57,7 +57,14 @@ widget can list, inspect and read stats), and `POST` only for
 
 ## Run
 
-Build the image (the context is this repository):
+The image is published to the GitHub Container Registry for **linux/amd64 and
+linux/arm64** (a version tag `vX.Y.Z` publishes `X.Y.Z`, `X.Y` and `latest`):
+
+```bash
+docker pull ghcr.io/john710/homehub-agent:latest
+```
+
+Or build it yourself (the context is this repository):
 
 ```bash
 docker build -t ghcr.io/john710/homehub-agent:latest .
