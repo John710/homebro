@@ -9,11 +9,11 @@ one file copied in — nothing else is installed.
 
 ## Endpoints
 
-| Method | Path        | What it does                                                     |
-| ------ | ----------- | ---------------------------------------------------------------- |
-| GET    | `/health`   | Liveness: `{ ok, name, version, host, docker }`.                  |
-| GET    | `/metrics`  | Host metrics (see the shape below).                               |
-| *      | everything else | Forwarded to the Docker API (read-only, see below).           |
+| Method | Path            | What it does                                        |
+| ------ | --------------- | --------------------------------------------------- |
+| GET    | `/health`       | Liveness: `{ ok, name, version, host, docker }`.    |
+| GET    | `/metrics`      | Host metrics (see the shape below).                 |
+| *      | everything else | Forwarded to the Docker API (read-only, see below). |
 
 `/metrics` answers in the same shape HomeHub uses for its own host, so the System
 widget can talk to the agent instead of reading `/proc` itself:
@@ -25,7 +25,13 @@ widget can talk to the agent instead of reading `/proc` itself:
   "memTotal": 8589934592,
   "memPercent": 25,
   "disks": [
-    { "device": "/dev/sda1", "mount": "/", "used": 12884901888, "total": 32212254720, "percent": 40 }
+    {
+      "device": "/dev/sda1",
+      "mount": "/",
+      "used": 12884901888,
+      "total": 32212254720,
+      "percent": 40
+    }
   ],
   "load1": 0.31,
   "load5": 0.24,
@@ -41,13 +47,13 @@ widget can list, inspect and read stats), and `POST` only for
 
 ## Environment
 
-| Variable              | Default                       | Meaning                                                                 |
-| --------------------- | ----------------------------- | ----------------------------------------------------------------------- |
-| `AGENT_PORT`          | `9101`                        | Port to listen on.                                                      |
-| `AGENT_TOKEN`         | *(empty)*                     | Shared secret. When set, every request needs `Authorization: Bearer <token>` (or `?token=`). Without it the agent is open to the network. |
-| `AGENT_HOST_ROOT`     | `/host`                       | Where the host root is mounted read-only, so every disk can be listed.  |
-| `AGENT_ALLOW_ACTIONS` | *(off)*                       | `1` allows the container start/stop/restart actions.                    |
-| `DOCKER_HOST`         | `unix:///var/run/docker.sock` | Docker endpoint: `unix://<path>` or `http://<host>:<port>`.             |
+| Variable              | Default                       | Meaning                                                                                                                                   |
+| --------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `AGENT_PORT`          | `9101`                        | Port to listen on.                                                                                                                        |
+| `AGENT_TOKEN`         | _(empty)_                     | Shared secret. When set, every request needs `Authorization: Bearer <token>` (or `?token=`). Without it the agent is open to the network. |
+| `AGENT_HOST_ROOT`     | `/host`                       | Where the host root is mounted read-only, so every disk can be listed.                                                                    |
+| `AGENT_ALLOW_ACTIONS` | _(off)_                       | `1` allows the container start/stop/restart actions.                                                                                      |
+| `DOCKER_HOST`         | `unix:///var/run/docker.sock` | Docker endpoint: `unix://<path>` or `http://<host>:<port>`.                                                                               |
 
 ## Run
 
