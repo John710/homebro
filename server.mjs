@@ -454,6 +454,9 @@ server.listen(PORT, () => {
   );
   console.log(`[${NAME}] host root: ${HOST_ROOT}`);
   if (!TOKEN) {
-    console.log(`[${NAME}] WARNING: AGENT_TOKEN is not set, the agent is unauthenticated`);
+    console.log(
+      `[${NAME}] WARNING: AGENT_TOKEN is not set, the agent is unauthenticated. ` +
+        `Generate one with: openssl rand -hex 32`,
+    );
   }
 });

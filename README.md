@@ -55,6 +55,20 @@ widget can list, inspect and read stats), and `POST` only for
 | `AGENT_ALLOW_ACTIONS` | _(off)_                       | `1` allows the container start/stop/restart actions.                                                                                      |
 | `DOCKER_HOST`         | `unix:///var/run/docker.sock` | Docker endpoint: `unix://<path>` or `http://<host>:<port>`.                                                                               |
 
+### The token
+
+There is no key to be issued: the token is **yours to choose**. Pick a long random string, set it as
+`AGENT_TOKEN` on the host, and paste the same value into the HomeHub connection (the “HomeHub agent”
+provider). Both sides only compare the two values, so they must match — nothing else.
+
+```bash
+openssl rand -hex 32
+```
+
+To change it later, edit `AGENT_TOKEN` in the compose file (or in a `.env` next to it),
+`docker compose up -d`, and update the secret of the connection in HomeHub. Leaving it empty makes
+the agent open to everyone who can reach the port, so it is meant for a trusted network only.
+
 ## Run
 
 The image is published to the GitHub Container Registry for **linux/amd64 and
