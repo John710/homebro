@@ -1,0 +1,93 @@
+# HomeHub agent
+
+A tiny, dependency-free service that runs on another host (a Raspberry Pi, a NAS, a
+second server) and lets the [HomeHub](https://github.com/john710) dashboard see it:
+host metrics and, optionally, that host's Docker containers.
+
+The agent is a single Node file (`server.mjs`) and its image is `node:26-alpine` with
+one file copied in — nothing else is installed.
+
+## Endpoints
+
+| Method | Path        | What it does                                                     |
+| ------ | ----------- | ---------------------------------------------------------------- |
+| GET    | `/health`   | Liveness: `{ ok, name, version, host, docker }`.                  |
+| GET    | `/metrics`  | Host metrics (see the shape below).                               |
+| *      | everything else | Forwarded to the Docker API (read-only, see below).           |
+
+`/metrics` answers in the same shape HomeHub uses for its own host, so the System
+widget can talk to the agent instead of reading `/proc` itself:
+
+```json
+{
+  "cpuPercent": 4.2,
+  "memUsed": 2147483648,
+  "memTotal": 8589934592,
+  "memPercent": 25,
+  "disks": [
+    { "device": "/dev/sda1", "mount": "/", "used": 12884901888, "total": 32212254720, "percent": 40 }
+  ],
+  "load1": 0.31,
+  "load5": 0.24,
+  "load15": 0.19,
+  "uptime": 864000,
+  "cpus": 4
+}
+```
+
+Every other path is forwarded to the Docker socket: `GET` always (so the Containers
+widget can list, inspect and read stats), and `POST` only for
+`/containers/<id>/(start|stop|restart)` and only when `AGENT_ALLOW_ACTIONS=1`.
+
+## Environment
+
+| Variable              | Default                       | Meaning                                                                 |
+| --------------------- | ----------------------------- | ----------------------------------------------------------------------- |
+| `AGENT_PORT`          | `9101`                        | Port to listen on.                                                      |
+| `AGENT_TOKEN`         | *(empty)*                     | Shared secret. When set, every request needs `Authorization: Bearer <token>` (or `?token=`). Without it the agent is open to the network. |
+| `AGENT_HOST_ROOT`     | `/host`                       | Where the host root is mounted read-only, so every disk can be listed.  |
+| `AGENT_ALLOW_ACTIONS` | *(off)*                       | `1` allows the container start/stop/restart actions.                    |
+| `DOCKER_HOST`         | `unix:///var/run/docker.sock` | Docker endpoint: `unix://<path>` or `http://<host>:<port>`.             |
+
+## Run
+
+Build the image (the context is this repository):
+
+```bash
+docker build -t ghcr.io/john710/homehub-agent:latest .
+```
+
+Start it (see `docker-compose.yml` for the same thing in compose form):
+
+```bash
+docker run -d --name homehub-agent --restart unless-stopped -p 9101:9101 \
+  -e AGENT_TOKEN="<long random string>" \
+  -v /:/host:ro \
+  -v /var/run/docker.sock:/var/run/docker.sock:ro \
+  --group-add "$(getent group docker | cut -d: -f3)" \
+  ghcr.io/john710/homehub-agent:latest
+```
+
+`--group-add` is only needed for the Docker part: the socket belongs to `root:docker`
+and the agent runs as a non-root user.
+
+## Connect it to HomeHub
+
+1. In HomeHub open **Connections** and add a **“HomeHub agent”** provider.
+2. Base URL — the agent address, for example `http://raspberry.local:9101`.
+3. Secret — the `AGENT_TOKEN` value (leave it empty when the agent has no token).
+4. Pick the machine type (server, Raspberry Pi, NAS, router, computer, laptop, other)
+   and, if you like, upload your own icon.
+5. In a **System** widget choose that host (instead of “This host”); the
+   **Containers** widget accepts the same connection.
+
+## Checks
+
+```bash
+npm install
+npm run check
+```
+
+## License
+
+MIT.

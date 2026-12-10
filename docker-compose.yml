@@ -1,0 +1,31 @@
+# Sample compose file for the host that runs the HomeHub agent (for example a Raspberry Pi).
+# Start it with `docker compose up -d` (set AGENT_TOKEN first).
+services:
+  homehub-agent:
+    image: ghcr.io/john710/homehub-agent:latest
+    build: .
+    container_name: homehub-agent
+    restart: unless-stopped
+    ports:
+      # The agent port on the host; the same URL is used in the HomeHub connection.
+      - "9101:9101"
+    environment:
+      # Shared secret. Must match the token of the connection in HomeHub; without it the agent is
+      # open to everyone on the network.
+      AGENT_TOKEN: "${AGENT_TOKEN}"
+      # Uncomment to let the Containers widget start, stop and restart containers.
+      # AGENT_ALLOW_ACTIONS: "1"
+      # Where the host root is mounted read-only (default /host, see the volume below).
+      # AGENT_HOST_ROOT: "/host"
+      # How the Docker API is reached; only unix://<path> and http://<host>:<port> are supported.
+      # DOCKER_HOST: "unix:///var/run/docker.sock"
+    volumes:
+      # The host root, read-only, so every disk of the host can be listed.
+      - /:/host:ro
+      # Optional: the Docker API. Remove this line when the agent should only report metrics.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    # The socket is owned by root:docker. The agent runs as a non-root user, so add the host's
+    # docker group id (find it with `getent group docker | cut -d: -f3`) — otherwise only metrics
+    # work and the Containers widget gets 403. Remove this when the socket is not mounted.
+    group_add:
+      - "${DOCKER_GID:-999}"
