@@ -1,6 +1,6 @@
 {
-  "name": "homehub-agent",
-  "version": "1.0.0",
+  "name": "homebro",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "A tiny metrics and Docker API agent for a remote host (HomeHub)",
@@ -10,7 +10,9 @@
   "scripts": {
     "start": "node server.mjs",
     "check": "biome check .",
-    "format": "biome format --write ."
+    "format": "biome check --write .",
+    "test:unit": "node --test tests/*.test.mjs",
+    "test": "npm run check && npm run test:unit"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10"

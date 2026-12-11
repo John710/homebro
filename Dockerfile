@@ -1,6 +1,6 @@
-# HomeHub agent — a tiny standalone image for a remote host (for example a Raspberry Pi).
+# HomeBro — a tiny standalone image for a remote host (for example a Raspberry Pi).
 # It serves host metrics and a token-protected read-only Docker API facade; see README.md.
-#   docker build -t ghcr.io/john710/homehub-agent:latest .
+#   docker build -t ghcr.io/john710/homebro:latest .
 
 FROM node:26-alpine
 

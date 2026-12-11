@@ -1,7 +1,7 @@
-# HomeHub agent
+# HomeBro
 
 A tiny, dependency-free service that runs on another host (a Raspberry Pi, a NAS, a
-second server) and lets the [HomeHub](https://github.com/john710) dashboard see it:
+second server) and lets the [HomeHub](https://github.com/John710/homehub) dashboard see it:
 host metrics and, optionally, that host's Docker containers.
 
 The agent is a single Node file (`server.mjs`) and its image is `node:26-alpine` with
@@ -47,6 +47,9 @@ widget can list, inspect and read stats), and `POST` only for
 
 ## Environment
 
+The variable names keep their `AGENT_` prefix from the HomeHub Agent era, so an existing
+deployment does not change anything but the image name.
+
 | Variable              | Default                       | Meaning                                                                                                                                   |
 | --------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `AGENT_PORT`          | `9101`                        | Port to listen on.                                                                                                                        |
@@ -58,7 +61,7 @@ widget can list, inspect and read stats), and `POST` only for
 ### The token
 
 There is no key to be issued: the token is **yours to choose**. Pick a long random string, set it as
-`AGENT_TOKEN` on the host, and paste the same value into the HomeHub connection (the “HomeHub agent”
+`AGENT_TOKEN` on the host, and paste the same value into the HomeHub connection (the “HomeBro”
 provider). Both sides only compare the two values, so they must match — nothing else.
 
 ```bash
@@ -75,24 +78,24 @@ The image is published to the GitHub Container Registry for **linux/amd64 and
 linux/arm64** (a version tag `vX.Y.Z` publishes `X.Y.Z`, `X.Y` and `latest`):
 
 ```bash
-docker pull ghcr.io/john710/homehub-agent:latest
+docker pull ghcr.io/john710/homebro:latest
 ```
 
 Or build it yourself (the context is this repository):
 
 ```bash
-docker build -t ghcr.io/john710/homehub-agent:latest .
+docker build -t ghcr.io/john710/homebro:latest .
 ```
 
 Start it (see `docker-compose.yml` for the same thing in compose form):
 
 ```bash
-docker run -d --name homehub-agent --restart unless-stopped -p 9101:9101 \
+docker run -d --name homebro --restart unless-stopped -p 9101:9101 \
   -e AGENT_TOKEN="<long random string>" \
   -v /:/host:ro \
   -v /var/run/docker.sock:/var/run/docker.sock:ro \
   --group-add "$(getent group docker | cut -d: -f3)" \
-  ghcr.io/john710/homehub-agent:latest
+  ghcr.io/john710/homebro:latest
 ```
 
 `--group-add` is only needed for the Docker part: the socket belongs to `root:docker`
@@ -100,7 +103,7 @@ and the agent runs as a non-root user.
 
 ## Connect it to HomeHub
 
-1. In HomeHub open **Connections** and add a **“HomeHub agent”** provider.
+1. In HomeHub open **Connections** and add a **“HomeBro”** provider.
 2. Base URL — the agent address, for example `http://raspberry.local:9101`.
 3. Secret — the `AGENT_TOKEN` value (leave it empty when the agent has no token).
 4. Pick the machine type (server, Raspberry Pi, NAS, router, computer, laptop, other)
@@ -112,8 +115,11 @@ and the agent runs as a non-root user.
 
 ```bash
 npm install
-npm run check
+npm test
 ```
+
+`npm test` is the Biome check plus the smoke tests in `tests/`, which spawn the server on a
+free port and cover health, metrics, the token check and the Docker facade's refusal paths.
 
 ## License
 

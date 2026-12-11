@@ -1,5 +1,5 @@
 /**
- * HomeHub agent — a tiny standalone HTTP service for a remote host.
+ * HomeBro (the HomeHub agent) — a tiny standalone HTTP service for a remote host.
  *
  * It gives the HomeHub dashboard two things over HTTP:
  *   - GET /health  — liveness plus whether the Docker socket answers;
@@ -8,7 +8,7 @@
  * Every other path is forwarded to the Docker socket as a read-only facade: GET always, and the
  * container start/stop/restart actions only when AGENT_ALLOW_ACTIONS=1 (see the "Containers"
  * widget). The agent uses Node builtins only, so it needs no npm install and runs from a very
- * small image (see Dockerfile.agent).
+ * small image (see Dockerfile).
  */
 
 import crypto from "node:crypto";
@@ -17,8 +17,8 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 
-const NAME = "homehub-agent";
-const VERSION = "1.0.0";
+const NAME = "homebro";
+const VERSION = "1.1.0";
 
 /* --- configuration ------------------------------------------------------------------------- */
 
@@ -330,7 +330,7 @@ function dockerPath(target) {
   if (!target.startsWith("/") || target.startsWith("//")) return null;
   // Checked on the raw string: the URL parser would silently resolve ".." (also as "%2e") away.
   if (/\.\.|%2e/i.test(target)) return null;
-  const parsed = new URL(target, "http://agent.local");
+  const parsed = new URL(target, "http://homebro.local");
   return `${parsed.pathname}${parsed.search}`;
 }
 
@@ -356,7 +356,7 @@ function proxyDocker(req, res, target) {
       res.destroy();
       return;
     }
-    sendJson(res, 502, { error: "DOCKER_UNAVAILABLE" });
+    sendJson(res, 502, { error: "DOCKER_UNAVAILABLE", message: "Docker API is unavailable" });
   });
 
   req.pipe(upstream);
@@ -368,14 +368,14 @@ async function handle(req, res) {
 
   let url;
   try {
-    url = new URL(target, "http://agent.local");
+    url = new URL(target, "http://homebro.local");
   } catch {
-    sendJson(res, 400, { error: "BAD_REQUEST" });
+    sendJson(res, 400, { error: "BAD_REQUEST", message: "Bad request" });
     return;
   }
 
   if (!authorized(req, url)) {
-    sendJson(res, 401, { error: "UNAUTHORIZED" });
+    sendJson(res, 401, { error: "UNAUTHORIZED", message: "Unauthorized" });
     return;
   }
 
@@ -397,13 +397,13 @@ async function handle(req, res) {
 
   const isAction = method === "POST" && ALLOW_ACTIONS && CONTAINER_ACTION.test(url.pathname);
   if (method !== "GET" && !isAction) {
-    sendJson(res, 405, { error: "METHOD_NOT_ALLOWED" });
+    sendJson(res, 405, { error: "METHOD_NOT_ALLOWED", message: "Method not allowed" });
     return;
   }
 
   const forwarded = dockerPath(target);
   if (!forwarded) {
-    sendJson(res, 400, { error: "BAD_REQUEST" });
+    sendJson(res, 400, { error: "BAD_REQUEST", message: "Bad request" });
     return;
   }
 
@@ -420,7 +420,7 @@ const server = http.createServer((req, res) => {
       res.destroy();
       return;
     }
-    sendJson(res, 500, { error: "INTERNAL_ERROR" });
+    sendJson(res, 500, { error: "INTERNAL_ERROR", message: "Internal error" });
   });
 });
 

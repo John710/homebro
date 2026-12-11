@@ -1,7 +1,24 @@
 # Changelog
 
-All notable changes to the HomeHub agent. Format — [Keep a Changelog](https://keepachangelog.com/),
+All notable changes to HomeBro. Format — [Keep a Changelog](https://keepachangelog.com/),
 versions — [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [1.1.0] - 2026-12-11
+
+### Changed
+
+- Renamed from HomeHub Agent to HomeBro: the repository, the package, the GHCR image
+  (`ghcr.io/john710/homebro`) and the compose service follow the new name. The environment
+  variable names (`AGENT_TOKEN` and friends) and the HTTP API are unchanged, so an existing
+  deployment only changes its image name.
+- Error responses now carry a `message` next to the `error` code, like the other suite APIs.
+
+### Added
+
+- Smoke tests (`npm test`): health, metrics, the token check and the Docker facade's refusal
+  paths against a spawned server.
 
 ## [1.0.0] - 2026-12-10
 
