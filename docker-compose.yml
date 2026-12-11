@@ -10,9 +10,10 @@ services:
       # The agent port on the host; the same URL is used in the HomeHub connection.
       - "9101:9101"
     environment:
-      # Shared secret. Must match the token of the connection in HomeHub; without it the agent is
-      # open to everyone on the network.
-      AGENT_TOKEN: "${AGENT_TOKEN}"
+      # Shared secret (required here). Must match the token of the connection in HomeHub. The
+      # agent is open to everyone on the network when it is empty, so this file refuses to start
+      # without it; remove the ":?" guard if you really want an open agent on a trusted network.
+      AGENT_TOKEN: "${AGENT_TOKEN:?Set AGENT_TOKEN in .env (the agent is open to the network without it)}"
       # Uncomment to let the Containers widget start, stop and restart containers.
       # AGENT_ALLOW_ACTIONS: "1"
       # Where the host root is mounted read-only (default /host, see the volume below).
@@ -23,9 +24,19 @@ services:
       # The host root, read-only, so every disk of the host can be listed.
       - /:/host:ro
       # Optional: the Docker API. Remove this line when the agent should only report metrics.
+      # ":ro" limits the mount, not the API: a reachable socket still accepts writes; the agent
+      # itself refuses everything but the start/stop/restart actions (see AGENT_ALLOW_ACTIONS).
       - /var/run/docker.sock:/var/run/docker.sock:ro
     # The socket is owned by root:docker. The agent runs as a non-root user, so add the host's
     # docker group id (find it with `getent group docker | cut -d: -f3`) — otherwise only metrics
     # work and the Containers widget gets 403. Remove this when the socket is not mounted.
     group_add:
       - "${DOCKER_GID:-999}"
+    # The agent never writes to disk and needs no capabilities beyond the group above.
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 128m

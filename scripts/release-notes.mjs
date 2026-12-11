@@ -69,6 +69,8 @@ function notes(previous, tag) {
   const buckets = new Map(GROUPS.map((group) => [group.title, []]));
 
   for (const commit of commitsBetween(previous, tag)) {
+    // The release commit itself says nothing a reader does not already see in the title.
+    if (/^chore\(release\)!?:/.test(commit.subject)) continue;
     const match = SUBJECT.exec(commit.subject);
     const type = match ? match[1] : "";
     const text = match ? match[3] : commit.subject;

@@ -58,6 +58,11 @@ jobs:
       - name: Linter and smoke tests
         run: npm test
 
+      # The Dockerfile is a build input like any other: a broken HEALTHCHECK or COPY is caught
+      # here, on the push or pull request, instead of on the tag that tries to publish it.
+      - name: The image builds
+        run: docker build --tag homebro:test .
+
   # One build per architecture, each on a runner of that architecture. The digest of a build is
   # handed to the merge job through an artifact: a manifest list cannot be made from a tag that
   # does not exist yet.
@@ -242,14 +247,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag="$GITHUB_REF_NAME"
-          # Betas: the range starts at the previous PUBLISHED release - failed builds leave tags
-          # without releases, and counting them as boundaries would drop their commits from the
-          # notes entirely. Stable releases: range from the previous STABLE tag, so the beta
-          # commits are counted into the stable notes.
+          # The range starts at the previous PUBLISHED release: a failed tag never moves its
+          # commits out of the notes (a tag can exist without a release when its build failed).
+          # Stable releases look at the previous published STABLE release, so the beta commits
+          # are counted into the stable notes.
           if [[ "$tag" == *-* ]]; then
-              previous="$(gh release list --limit 50 --json tagName,createdAt --jq '[.[] | select(.tagName != "'"${tag}"'")] | sort_by(.createdAt) | reverse | .[0].tagName // ""')"
+              previous="$(gh release list --limit 100 --json tagName,createdAt --jq '[.[] | select(.tagName != "'"${tag}"'")] | sort_by(.createdAt) | reverse | .[0].tagName // ""')"
           else
-              previous="$(git tag -l 'v*' | grep -v -- '-' | sort -V | awk -v t="$tag" '$0==t{print p; exit} {p=$0}')"
+              previous="$(gh release list --limit 100 --json tagName,createdAt --jq '[.[] | select(.tagName != "'"${tag}"'" and (.tagName | contains("-") | not))] | sort_by(.createdAt) | reverse | .[0].tagName // ""')"
           fi
           if [ -z "$previous" ]; then previous="$(git rev-list --max-parents=0 HEAD | tail -1)"; fi
           node scripts/release-notes.mjs "$previous" "$tag" > notes.md

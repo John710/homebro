@@ -2,7 +2,8 @@
  * HomeBro (the HomeHub agent) — a tiny standalone HTTP service for a remote host.
  *
  * It gives the HomeHub dashboard two things over HTTP:
- *   - GET /health  — liveness plus whether the Docker socket answers;
+ *   - GET /health  — a public liveness probe, plus the agent identity and whether the Docker
+ *     socket answers for an authorized caller;
  *   - GET /metrics — host metrics in the same shape as src/lib/system-metrics.ts, so the System
  *     widget can talk to the agent instead of reading /proc and /host itself.
  * Every other path is forwarded to the Docker socket as a read-only facade: GET always, and the
@@ -24,11 +25,21 @@ const VERSION = JSON.parse(
 
 /* --- configuration ------------------------------------------------------------------------- */
 
-const PORT = Number.parseInt(process.env.AGENT_PORT ?? "9101", 10);
+const PORT = Number(process.env.AGENT_PORT ?? "9101");
+if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
+  console.error(
+    `[${NAME}] AGENT_PORT must be an integer between 1 and 65535, got: ${process.env.AGENT_PORT}`,
+  );
+  process.exit(1);
+}
 /** Empty means the agent is not protected: anyone on the network may call it. */
 const TOKEN = process.env.AGENT_TOKEN ?? "";
 /** Where the host root is mounted read-only, so every disk of the host can be listed. */
 const HOST_ROOT = process.env.AGENT_HOST_ROOT ?? "/host";
+if (!path.isAbsolute(HOST_ROOT)) {
+  console.error(`[${NAME}] AGENT_HOST_ROOT must be an absolute path: ${HOST_ROOT}`);
+  process.exit(1);
+}
 /** Container actions stay disabled unless the owner explicitly turns them on. */
 const ALLOW_ACTIONS = process.env.AGENT_ALLOW_ACTIONS === "1";
 const DOCKER_HOST = process.env.DOCKER_HOST ?? "unix:///var/run/docker.sock";
@@ -46,6 +57,7 @@ function parseDockerHost(value) {
   }
   if (value.startsWith("http://")) {
     const url = new URL(value);
+    if (!url.hostname) throw new Error(`DOCKER_HOST has no host: ${value}`);
     return { host: url.hostname, port: url.port ? Number.parseInt(url.port, 10) : 80 };
   }
   throw new Error(
@@ -180,6 +192,17 @@ function hostMounts() {
   }
 }
 
+/** The host's own name from the mounted root, or the container hostname when it is unavailable. */
+function hostName() {
+  try {
+    const name = fs.readFileSync(path.join(HOST_ROOT, "etc/hostname"), "utf8").trim();
+    if (name) return name;
+  } catch {
+    // The host root is not mounted (or not readable): fall back to the container's hostname.
+  }
+  return os.hostname();
+}
+
 /** The octal escapes the mount table uses for spaces and other awkward characters. */
 function unescapeMount(value) {
   return value.replace(/\\(\d{3})/g, (_match, octal) => {
@@ -236,6 +259,74 @@ function readDisks() {
   });
 }
 
+/** The previous network counters with the time they were taken, like the CPU sample. */
+let prevNet = null;
+
+/** Sums the byte counters of /proc/net/dev over every interface but loopback. */
+function readNetCounters() {
+  for (const file of [path.join(HOST_ROOT, "proc/net/dev"), "/proc/net/dev"]) {
+    try {
+      const text = fs.readFileSync(file, "utf8");
+      let rx = 0;
+      let tx = 0;
+      for (const line of text.split("\n")) {
+        const [namePart, rest] = line.split(":");
+        const name = namePart?.trim();
+        if (!name || name === "lo" || !rest) continue;
+        const fields = rest.trim().split(/\s+/).map(Number);
+        rx += fields[0] ?? 0;
+        tx += fields[8] ?? 0;
+      }
+      return { rx, tx };
+    } catch {
+      // Try the next path (the container's own /proc when the host root is not mounted).
+    }
+  }
+  return null;
+}
+
+/** Throughput over every non-loopback interface since the previous read, in bits per second. */
+function readNetwork() {
+  const counters = readNetCounters();
+  if (!counters) return null;
+  const now = Date.now();
+  const previous = prevNet;
+  prevNet = { ...counters, at: now };
+  if (!previous || now <= previous.at) return null;
+  const seconds = (now - previous.at) / 1000;
+  return {
+    rxBps: Math.round(Math.max(0, ((counters.rx - previous.rx) * 8) / seconds)),
+    txBps: Math.round(Math.max(0, ((counters.tx - previous.tx) * 8) / seconds)),
+  };
+}
+
+/** The hottest CPU thermal zone under /sys (millidegrees), or null where there is none. */
+function readTemp() {
+  for (const root of [path.join(HOST_ROOT, "sys/class/thermal"), "/sys/class/thermal"]) {
+    let zones;
+    try {
+      zones = fs.readdirSync(root);
+    } catch {
+      continue;
+    }
+    let hottest = null;
+    for (const zone of zones) {
+      if (!zone.startsWith("thermal_zone")) continue;
+      try {
+        const milli = Number(fs.readFileSync(path.join(root, zone, "temp"), "utf8").trim());
+        if (!Number.isFinite(milli) || milli <= 0) continue;
+        // The maximum over zones prefers the hottest sensor (the CPU package, where present).
+        const celsius = milli / 1000;
+        if (hottest === null || celsius > hottest) hottest = celsius;
+      } catch {
+        // A zone that vanished mid-read is simply skipped.
+      }
+    }
+    if (hottest !== null) return round1(hottest);
+  }
+  return null;
+}
+
 async function readSystemMetrics() {
   let cpuPercent = 0;
   try {
@@ -263,6 +354,8 @@ async function readSystemMetrics() {
     load15: load[2] ?? 0,
     uptime: os.uptime(),
     cpus: os.cpus().length,
+    network: readNetwork(),
+    tempC: readTemp(),
   };
 }
 
@@ -289,6 +382,7 @@ function sendJson(res, status, payload) {
   res.writeHead(status, {
     "content-type": "application/json",
     "content-length": Buffer.byteLength(body),
+    "cache-control": "no-store",
   });
   res.end(body);
 }
@@ -326,13 +420,17 @@ const CONTAINER_ACTION = /^\/containers\/[^/]+\/(start|stop|restart)$/;
 
 /**
  * The path to forward to the Docker API, or null when it is not safe to use. The value is handed
- * to the socket verbatim, so it must be absolute and must not climb out of the API root.
+ * to the socket verbatim, so it must be absolute and must not climb out of the API root. The
+ * agent's own token is removed: it is ours, not a Docker query parameter.
  */
 function dockerPath(target) {
   if (!target.startsWith("/") || target.startsWith("//")) return null;
-  // Checked on the raw string: the URL parser would silently resolve ".." (also as "%2e") away.
-  if (/\.\.|%2e/i.test(target)) return null;
+  const queryAt = target.indexOf("?");
+  const rawPath = queryAt === -1 ? target : target.slice(0, queryAt);
+  // Checked on the raw path: the URL parser would silently resolve ".." (also as "%2e") away.
+  if (/\.\.|%2e/i.test(rawPath)) return null;
   const parsed = new URL(target, "http://homebro.local");
+  parsed.searchParams.delete("token");
   return `${parsed.pathname}${parsed.search}`;
 }
 
@@ -350,6 +448,15 @@ function proxyDocker(req, res, target) {
         "content-type": upstreamRes.headers["content-type"] ?? "application/json",
       });
       upstreamRes.pipe(res);
+
+      // An upstream that dies mid-body must not leave the dashboard request hanging: the client
+      // gets a closed connection (the headers are already sent, so a 502 is not possible).
+      upstreamRes.on("error", () => {
+        res.destroy();
+      });
+      upstreamRes.on("close", () => {
+        if (!upstreamRes.complete) res.destroy();
+      });
     },
   );
 
@@ -359,6 +466,11 @@ function proxyDocker(req, res, target) {
       return;
     }
     sendJson(res, 502, { error: "DOCKER_UNAVAILABLE", message: "Docker API is unavailable" });
+  });
+
+  // A client that goes away must not leave the Docker request running.
+  res.on("close", () => {
+    if (!res.writableFinished) upstream.destroy();
   });
 
   req.pipe(upstream);
@@ -385,7 +497,7 @@ async function handle(req, res) {
         ok: true,
         name: NAME,
         version: VERSION,
-        host: os.hostname(),
+        host: hostName(),
         docker: await dockerAvailable(),
       });
     } else {
