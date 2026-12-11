@@ -5,6 +5,13 @@ versions — [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-11
+
+### Fixed
+
+- The image healthcheck now sends the token: with `AGENT_TOKEN` set, the probe used to answer
+  401 forever, so every protected deployment showed unhealthy.
+
 ## [1.1.0] - 2026-12-11
 
 ### Changed
