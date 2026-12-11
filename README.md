@@ -1,4 +1,8 @@
 <div align="center">
+<p align="center">
+  <img src="docs/logo.svg" width="180" alt="HomeBro">
+</p>
+
 <h1 align="center">HomeBro</h1>
 
 **A tiny agent that lets HomeHub see another host — metrics and Docker over one token-protected API.**

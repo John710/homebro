@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <title>HomeBro</title>
+  <!-- The HomeHub grid (public/icons/homehub.svg in the HomeHub repo), with the
+       bottom-right cell as a broadcasting remote node: the agent reporting in. -->
+  <rect width="32" height="32" rx="7" fill="#3c7a54" />
+  <g fill="none" stroke="#f2f7f3" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="7" y="7" width="7" height="7" rx="1.5" />
+    <rect x="18" y="7" width="7" height="7" rx="1.5" />
+    <rect x="7" y="18" width="7" height="7" rx="1.5" />
+    <path d="M18.6 19.4a3.4 3.4 0 0 1 5.8 0" />
+  </g>
+  <circle cx="21.5" cy="21.5" r="1.9" fill="#f2f7f3" />
+</svg>

@@ -1,4 +1,8 @@
 <div align="center">
+<p align="center">
+  <img src="docs/logo.svg" width="180" alt="HomeBro">
+</p>
+
 <h1 align="center">HomeBro</h1>
 
 **Крошечный агент, который показывает HomeHub другой хост: метрики и Docker по одному API с токеном.**
