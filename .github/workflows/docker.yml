@@ -1,18 +1,33 @@
 # Publishes the agent image to the GitHub Container Registry.
 #
-# A version tag (vX.Y.Z) builds and pushes ghcr.io/<owner>/homehub-agent with the tags X.Y.Z, X.Y and
+# A version tag (vX.Y.Z) builds and pushes ghcr.io/<owner>/homebro with the tags X.Y.Z, X.Y and
 # latest. The tag must match the version in package.json, so an image never carries a wrong number.
+# A version tag may also be started by hand: gh workflow run docker.yml --ref vX.Y.Z.
 #
-# The image is built for linux/amd64 and linux/arm64, each on a runner of its own architecture
-# (ubuntu-24.04-arm for arm64, free for a public repository): emulating arm64 on amd64 is many times
-# slower, and a Raspberry Pi pulls the arm64 half of the manifest list. Each build pushes by digest
-# and the merge job joins the two digests into one manifest list.
+# Every push to main and every pull request runs the same test job - the Biome check and the
+# smoke tests - without publishing anything, so a break is seen before a tag is made rather than
+# on it. Only a version tag builds an image.
+#
+# The image is published only once the "test" job is green. The image is built for linux/amd64
+# and linux/arm64, each on a runner of its own architecture (ubuntu-24.04-arm for arm64, free
+# for a public repository): emulating arm64 on amd64 is many times slower, and a Raspberry Pi
+# pulls the arm64 half of the manifest list. Each build pushes by digest and the merge job joins
+# the two digests into one manifest list.
+#
+# Once the image is out, two more jobs run on the tag: Trivy scans the published image and
+# reports what it finds without failing the run, and the GitHub release "HomeBro X.Y.Z" is
+# created with the notes of scripts/release-notes.mjs, so a release no longer waits for a
+# hand-made one.
+#
+# Third-party actions are pinned to a full commit SHA; the version is kept in the comment next to it.
 
 name: docker
 
 on:
   push:
+    branches: [main]
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -25,18 +40,29 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: "24"
-          cache: npm
-      - run: npm ci
-      - run: npm run check
+          persist-credentials: false
 
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: The dependencies
+        run: npm ci
+
+      - name: Types, linter and smoke tests
+        run: npm test
+
+  # One build per architecture, each on a runner of that architecture. The digest of a build is
+  # handed to the merge job through an artifact: a manifest list cannot be made from a tag that
+  # does not exist yet.
   image:
     needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: read
       packages: write
@@ -53,7 +79,9 @@ jobs:
             name: arm64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: The tag matches package.json
         run: |
@@ -63,14 +91,13 @@ jobs:
             exit 1
           fi
 
-      # The image name is fixed, so it stays ghcr.io/<owner>/homehub-agent whatever the repository
-      # is called. Registry paths must be lowercase; the owner's login may contain capitals.
+      # Registry paths must be lowercase; the owner's login may contain capitals.
       - name: Image name
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/homehub-agent" >> "$GITHUB_ENV"
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -78,7 +105,7 @@ jobs:
 
       - name: Tags and labels
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
           flavor: |
@@ -88,9 +115,11 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest
 
+      # A layer cache of its own per architecture, so the two builds do not chase each other out of
+      # the same cache scope.
       - name: Build by digest
         id: build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: ${{ matrix.platform }}
@@ -105,41 +134,43 @@ jobs:
           digest="${{ steps.build.outputs.digest }}"
           touch "/tmp/digests/${digest#sha256:}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digests-${{ matrix.name }}
           path: /tmp/digests/*
           if-no-files-found: error
           retention-days: 1
 
+  # The two digests become one manifest list under the tags a reader pulls: X.Y.Z, X.Y and latest.
   merge:
     needs: image
+    if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: read
       packages: write
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: /tmp/digests
           pattern: digests-*
           merge-multiple: true
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Image name
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/homehub-agent" >> "$GITHUB_ENV"
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
 
       - name: Tags
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
           flavor: |
@@ -160,3 +191,58 @@ jobs:
 
       - name: What was published
         run: docker buildx imagetools inspect ${{ env.IMAGE }}:${{ steps.meta.outputs.version }}
+
+  # The published image is scanned for known vulnerabilities. The scan only reports: a finding in
+  # a base layer is fixed by the next release, not by refusing the one that is already out.
+  scan:
+    needs: merge
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+      packages: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}
+          format: table
+          exit-code: 0
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+
+  # The GitHub release of the tag, titled "HomeBro X.Y.Z", with the notes of
+  # scripts/release-notes.mjs: the commits since the previous tag, grouped by their type. It runs
+  # once the image is out, so a release never points at an image that failed to publish.
+  release:
+    needs: merge
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: The notes and the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          previous="$(git tag -l 'v*' --sort=-v:refname | awk -v t="$tag" 'found { print; exit } $0 == t { found = 1 }')"
+          if [ -z "$previous" ]; then previous="$(git rev-list --max-parents=0 HEAD | tail -1)"; fi
+          node scripts/release-notes.mjs "$previous" "$tag" > notes.md
+          if gh release view "$tag" > /dev/null 2>&1; then
+              gh release edit "$tag" --title "HomeBro ${tag#v}" --notes-file notes.md
+          else
+              gh release create "$tag" --title "HomeBro ${tag#v}" --notes-file notes.md --verify-tag
+          fi

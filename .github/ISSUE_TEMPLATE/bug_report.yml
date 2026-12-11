@@ -1,0 +1,80 @@
+name: 🐞 Bug Report
+description: Report a bug in HomeBro
+title: "[BUG] "
+labels:
+  - bug
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Please search existing issues first to avoid duplicates.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What is happening? What is the visible problem?
+      placeholder: The metrics endpoint returns zeros...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen?
+      placeholder: Real CPU and memory numbers from the host.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Minimal sequence of actions that triggers the bug.
+      placeholder: |
+        1. Start the agent with docker compose
+        2. Call GET /metrics with the token
+        3. The answer is all zeros
+    validations:
+      required: true
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Where does the issue occur?
+      options:
+        - Backend
+        - Web
+        - DevOps / CI/CD
+        - Documentation
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Version, host OS/architecture, and how you run the agent (Docker, locally, etc.).
+      placeholder: |
+        HomeBro: v1.1.0
+        Host: Raspberry Pi 4, alpine
+        Run: docker compose up
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / screenshots
+      description: Console errors, network responses, screenshots.
+      placeholder: Paste logs here...
+
+  - type: checkboxes
+    id: terms
+    attributes:
+      label: Checklist
+      options:
+        - label: I have searched existing issues and this bug has not been reported yet.
+          required: true
