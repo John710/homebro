@@ -16,8 +16,10 @@ USER agent
 
 EXPOSE 9101
 
-# Busybox wget is already part of alpine, so the healthcheck needs no extra tooling.
+# Busybox wget is already part of alpine, so the healthcheck needs no extra tooling. The token
+# travels in the header when one is set (with no token the agent is open anyway, and an empty
+# bearer value is simply ignored by it).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:9101/health || exit 1
+  CMD-SHELL wget -qO- --header="Authorization: Bearer ${AGENT_TOKEN:-}" http://127.0.0.1:9101/health || exit 1
 
 CMD ["node", "/app/server.mjs"]
