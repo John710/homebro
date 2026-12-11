@@ -15,6 +15,8 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import pkg from "../package.json" with { type: "json" };
+
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TOKEN = "smoke-token-0123456789abcdef";
 const auth = { Authorization: `Bearer ${TOKEN}` };
@@ -77,7 +79,7 @@ test("health needs the token and reports the agent identity", async () => {
   const body = await res.json();
   assert.equal(body.ok, true);
   assert.equal(body.name, "homebro");
-  assert.equal(body.version, "1.1.0");
+  assert.equal(body.version, pkg.version);
   assert.equal(typeof body.docker, "boolean");
 });
 
