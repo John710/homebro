@@ -1,8 +1,17 @@
-# HomeBro
+<div align="center">
+<h1 align="center">HomeBro</h1>
 
-A tiny, dependency-free service that runs on another host (a Raspberry Pi, a NAS, a
-second server) and lets the [HomeHub](https://github.com/John710/homehub) dashboard see it:
-host metrics and, optionally, that host's Docker containers.
+**A tiny agent that lets HomeHub see another host — metrics and Docker over one token-protected API.**
+
+[![Docker Image](https://ghcr-badge.egpl.dev/john710/homebro/size?color=%2344cc11&tag=latest&label=image+size)](https://github.com/John710/homebro/pkgs/container/homebro)
+[![GitHub release](https://img.shields.io/github/v/release/John710/homebro?color=%2344cc11)](https://github.com/John710/homebro/releases)
+[![GitHub Actions](https://img.shields.io/github/actions/workflow/status/John710/homebro/docker.yml?label=build)](https://github.com/John710/homebro/actions)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+[🇷🇺 Русская версия](/README.ru.md)
+
+</div>
+---
 
 The agent is a single Node file (`server.mjs`) and its image is `node:26-alpine` with
 one file copied in — nothing else is installed.

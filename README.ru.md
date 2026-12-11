@@ -1,8 +1,17 @@
-# HomeBro
+<div align="center">
+<h1 align="center">HomeBro</h1>
 
-Крошечный сервис без зависимостей, который работает на другом хосте (Raspberry Pi, NAS,
-второй сервер) и позволяет панели [HomeHub](https://github.com/John710/homehub) его видеть:
-метрики хоста и, по желанию, контейнеры Docker этого хоста.
+**Крошечный агент, который показывает HomeHub другой хост: метрики и Docker по одному API с токеном.**
+
+[![Docker Image](https://ghcr-badge.egpl.dev/john710/homebro/size?color=%2344cc11&tag=latest&label=размер+образа)](https://github.com/John710/homebro/pkgs/container/homebro)
+[![GitHub release](https://img.shields.io/github/v/release/John710/homebro?color=%2344cc11)](https://github.com/John710/homebro/releases)
+[![GitHub Actions](https://img.shields.io/github/actions/workflow/status/John710/homebro/docker.yml?label=сборка)](https://github.com/John710/homebro/actions)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+[🇬🇧 English version](/README.md)
+
+</div>
+---
 
 HomeBro — это один файл Node (`server.mjs`), а его образ — `node:26-alpine` с одним
 скопированным файлом: больше ничего не устанавливается.
