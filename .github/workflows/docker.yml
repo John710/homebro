@@ -1,7 +1,8 @@
 # Publishes the agent image to the GitHub Container Registry.
 #
-# A version tag (vX.Y.Z) builds and pushes ghcr.io/<owner>/homebro with the tags X.Y.Z, X.Y and
-# latest. The tag must match the version in package.json, so an image never carries a wrong number.
+# A version tag (vX.Y.Z, or a beta vX.Y.Z-beta.N) builds and pushes ghcr.io/<owner>/homebro with
+# the exact-version tag; a stable tag also moves X.Y and latest, a beta does not. The tag must
+# match the version in package.json, so an image never carries a wrong number.
 # A version tag may also be started by hand: gh workflow run docker.yml --ref vX.Y.Z.
 #
 # Every push to main and every pull request runs the same test job - the Biome check and the
@@ -26,7 +27,7 @@ name: docker
 on:
   push:
     branches: [main]
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*"]
   pull_request:
   workflow_dispatch:
 
@@ -112,8 +113,8 @@ jobs:
             latest=false
           tags: |
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest
+            type=semver,pattern={{major}}.{{minor}},enable=${{ !contains(github.ref, '-') }}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
 
       # A layer cache of its own per architecture, so the two builds do not chase each other out of
       # the same cache scope.
@@ -177,8 +178,8 @@ jobs:
             latest=false
           tags: |
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest
+            type=semver,pattern={{major}}.{{minor}},enable=${{ !contains(github.ref, '-') }}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
 
       - name: The manifest list
         working-directory: /tmp/digests
@@ -238,11 +239,21 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag="$GITHUB_REF_NAME"
-          previous="$(git tag -l 'v*' --sort=-v:refname | awk -v t="$tag" 'found { print; exit } $0 == t { found = 1 }')"
+          # Betas: the range starts at the previous PUBLISHED release - failed builds leave tags
+          # without releases, and counting them as boundaries would drop their commits from the
+          # notes entirely. Stable releases: range from the previous STABLE tag, so the beta
+          # commits are counted into the stable notes.
+          if [[ "$tag" == *-* ]]; then
+              previous="$(gh release list --limit 50 --json tagName,createdAt --jq '[.[] | select(.tagName != "'"${tag}"'")] | sort_by(.createdAt) | reverse | .[0].tagName // ""')"
+          else
+              previous="$(git tag -l 'v*' | grep -v -- '-' | sort -V | awk -v t="$tag" '$0==t{print p; exit} {p=$0}')"
+          fi
           if [ -z "$previous" ]; then previous="$(git rev-list --max-parents=0 HEAD | tail -1)"; fi
           node scripts/release-notes.mjs "$previous" "$tag" > notes.md
+          prerelease=""
+          if [[ "$tag" == *-* ]]; then prerelease="--prerelease"; fi
           if gh release view "$tag" > /dev/null 2>&1; then
-              gh release edit "$tag" --title "HomeBro ${tag#v}" --notes-file notes.md
+              gh release edit "$tag" --title "HomeBro ${tag#v}" --notes-file notes.md $prerelease
           else
-              gh release create "$tag" --title "HomeBro ${tag#v}" --notes-file notes.md --verify-tag
+              gh release create "$tag" --title "HomeBro ${tag#v}" --notes-file notes.md --verify-tag $prerelease
           fi
