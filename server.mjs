@@ -18,7 +18,7 @@ import os from "node:os";
 import path from "node:path";
 
 const NAME = "homebro";
-const VERSION = "1.1.2";
+const VERSION = "1.1.3";
 
 /* --- configuration ------------------------------------------------------------------------- */
 

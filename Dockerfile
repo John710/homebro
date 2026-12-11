@@ -20,6 +20,6 @@ EXPOSE 9101
 # travels in the header when one is set (with no token the agent is open anyway, and an empty
 # bearer value is simply ignored by it).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-  CMD-SHELL wget -qO- --header="Authorization: Bearer ${AGENT_TOKEN:-}" http://127.0.0.1:9101/health || exit 1
+  CMD wget -qO- --header="Authorization: Bearer ${AGENT_TOKEN:-}" http://127.0.0.1:9101/health || exit 1
 
 CMD ["node", "/app/server.mjs"]
