@@ -4,7 +4,7 @@
  *
  * The commit subjects follow Conventional Commits ("feat: ...", "fix(api): ..."). The prefix
  * decides the group; a subject without a known prefix goes to "Other", so nothing is lost. Every
- * item links to its commit and credits its author (`by @login`), and the notes end with a link
+ * item links to its commit and credits its author first (`@login`), then the commit link, and the notes end with a link
  * that compares the two tags.
  *
  *   node scripts/release-notes.mjs <previous-tag> <tag> > notes.md
@@ -74,10 +74,11 @@ function notes(previous, tag) {
     const text = match ? match[3] : commit.subject;
     const group = match ? groupOf(type) : GROUPS[GROUPS.length - 1];
     const short = commit.hash.slice(0, 7);
+    const login = loginOf(commit, repo);
     buckets
       .get(group.title)
       .push(
-        `- ${text} ([\`${short}\`](https://github.com/${repo}/commit/${commit.hash})) by @${loginOf(commit, repo)}`,
+        `- ${text} ([@${login}](https://github.com/${login}) - [\`${short}\`](https://github.com/${repo}/commit/${commit.hash}))`,
       );
   }
 
