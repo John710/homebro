@@ -55,7 +55,7 @@ jobs:
       - name: The dependencies
         run: npm ci
 
-      - name: Types, linter and smoke tests
+      - name: Linter and smoke tests
         run: npm test
 
   # One build per architecture, each on a runner of that architecture. The digest of a build is
@@ -87,10 +87,13 @@ jobs:
       - name: The tag matches package.json
         run: |
           version="$(node -p "require('./package.json').version")"
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "The ref $GITHUB_REF_NAME does not match package.json version $version."
-            exit 1
-          fi
+          case "$GITHUB_REF_NAME" in
+            "v$version"|"v$version"-*) ;;
+            *)
+              echo "The ref $GITHUB_REF_NAME does not match package.json version $version."
+              exit 1
+              ;;
+          esac
 
       # Registry paths must be lowercase; the owner's login may contain capitals.
       - name: Image name

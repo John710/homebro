@@ -37,15 +37,3 @@ updates:
       interval: weekly
     commit-message:
       prefix: "chore(deps)"
-
-  # The images of docker-compose.yml. The application image is ours and moves with each
-  # release (the release flow writes its tag), so it is ignored here.
-  - package-ecosystem: docker-compose
-    directory: /
-    schedule:
-      interval: weekly
-    commit-message:
-      prefix: "chore(deps)"
-    ignore:
-      - dependency-name: "ghcr.io/john710/homebro"
-      - dependency-name: "homebro"
