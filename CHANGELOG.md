@@ -5,6 +5,12 @@ versions — [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- `/health` is a public liveness probe (`{status: "ok"}`) like the other suite apps; the
+  identity detail (hostname, Docker proof) is still reported to an authorized caller.
+- The reported version is read from `package.json` — no second hardcoded copy in `server.mjs`.
+
 ## [1.1.3] - 2026-12-11
 
 ### Fixed

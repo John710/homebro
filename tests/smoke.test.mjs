@@ -67,12 +67,11 @@ after(async () => {
   await once(child, "exit").catch(() => {});
 });
 
-test("health needs the token and reports the agent identity", async () => {
+test("health is a public liveness probe and reports the agent identity with the token", async () => {
   const denied = await fetch(`${base}/health`);
-  assert.equal(denied.status, 401);
+  assert.equal(denied.status, 200);
   const deniedBody = await denied.json();
-  assert.equal(deniedBody.error, "UNAUTHORIZED");
-  assert.equal(typeof deniedBody.message, "string");
+  assert.deepEqual(deniedBody, { status: "ok" });
 
   const res = await fetch(`${base}/health`, { headers: auth });
   assert.equal(res.status, 200);

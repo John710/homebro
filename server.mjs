@@ -18,7 +18,9 @@ import os from "node:os";
 import path from "node:path";
 
 const NAME = "homebro";
-const VERSION = "1.1.3";
+const VERSION = JSON.parse(
+  fs.readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+).version;
 
 /* --- configuration ------------------------------------------------------------------------- */
 
@@ -374,19 +376,26 @@ async function handle(req, res) {
     return;
   }
 
-  if (!authorized(req, url)) {
-    sendJson(res, 401, { error: "UNAUTHORIZED", message: "Unauthorized" });
+  // Liveness is public, like the other suite apps' /health: an unauthenticated
+  // probe gets only {status:"ok"}. The identity detail (hostname, Docker proof)
+  // is reported to an authorized caller, which is what the dashboard sends.
+  if (method === "GET" && url.pathname === "/health") {
+    if (authorized(req, url)) {
+      sendJson(res, 200, {
+        ok: true,
+        name: NAME,
+        version: VERSION,
+        host: os.hostname(),
+        docker: await dockerAvailable(),
+      });
+    } else {
+      sendJson(res, 200, { status: "ok" });
+    }
     return;
   }
 
-  if (method === "GET" && url.pathname === "/health") {
-    sendJson(res, 200, {
-      ok: true,
-      name: NAME,
-      version: VERSION,
-      host: os.hostname(),
-      docker: await dockerAvailable(),
-    });
+  if (!authorized(req, url)) {
+    sendJson(res, 401, { error: "UNAUTHORIZED", message: "Unauthorized" });
     return;
   }
 
