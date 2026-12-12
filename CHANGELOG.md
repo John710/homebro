@@ -5,6 +5,8 @@ versions — [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.4] - 2026-12-12
+
 ### Added
 
 - `/metrics` reports `network` (throughput in bits per second since the previous read) and `tempC`
