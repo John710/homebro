@@ -5,6 +5,19 @@ versions — [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-12
+
+### Fixed
+
+- Container actions (POST) accept the token in the `Authorization` header only; a
+  `?token=` in the query string still authorizes reads but no longer drives a write,
+  so a token leaked into proxy logs cannot start or stop containers.
+- CPU and memory metrics are read from the mounted host root's `/proc` when it is
+  present (like disks, network and temperature already were), falling back to the
+  container's own `/proc`.
+- Non-streaming Docker reads time out after 30 seconds instead of waiting on a wedged
+  daemon forever; JSON answers carry `x-content-type-options: nosniff`.
+
 ## [1.2.0] - 2026-12-12
 
 ### Added
