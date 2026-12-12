@@ -147,8 +147,20 @@ const CPU_SAMPLE_WINDOW_MS = 150;
  */
 let prevCpu = null;
 
+/** Reads a host /proc file: the mounted host root first, the container's own /proc as fallback. */
+function readProcFile(name) {
+  if (HOST_ROOT_READY) {
+    try {
+      return fs.readFileSync(path.join(HOST_ROOT, "proc", name), "utf8");
+    } catch {
+      // The host root went away mid-run: fall back to the container's /proc.
+    }
+  }
+  return fs.readFileSync(path.join("/proc", name), "utf8");
+}
+
 function readCpu() {
-  const line = fs.readFileSync("/proc/stat", "utf8").split("\n")[0] ?? "";
+  const line = readProcFile("stat").split("\n")[0] ?? "";
   const parts = line.trim().split(/\s+/).slice(1).map(Number);
   const [user = 0, nice = 0, system = 0, idle = 0, iowait = 0, irq = 0, softirq = 0, steal = 0] =
     parts;
@@ -159,7 +171,7 @@ function readCpu() {
 }
 
 function readMem() {
-  const text = fs.readFileSync("/proc/meminfo", "utf8");
+  const text = readProcFile("meminfo");
   const kb = (key) => {
     const match = text.match(new RegExp(`^${key}:\\s+(\\d+) kB`, "m"));
     return match ? Number(match[1]) * 1024 : 0;
@@ -408,13 +420,20 @@ function sameSecret(provided, expected) {
   return crypto.timingSafeEqual(a, b);
 }
 
-/** The token may arrive as `Authorization: Bearer <token>` or as `?token=<token>`. */
+/**
+ * The token may arrive as `Authorization: Bearer <token>` or, for reads, as
+ * `?token=<token>`. Writes (the container actions) accept the header only: a
+ * token in a query string lands in proxy logs and browser history, and a leaked
+ * query token must not be able to drive a POST.
+ */
 function authorized(req, url) {
   if (!TOKEN) return true;
   const header = req.headers.authorization ?? "";
   const bearer = header.startsWith("Bearer ") ? header.slice("Bearer ".length).trim() : "";
+  if (sameSecret(bearer, TOKEN)) return true;
+  if ((req.method ?? "GET") !== "GET") return false;
   const query = url.searchParams.get("token") ?? "";
-  return sameSecret(bearer, TOKEN) || sameSecret(query, TOKEN);
+  return sameSecret(query, TOKEN);
 }
 
 function sendJson(res, status, payload) {
@@ -425,6 +444,7 @@ function sendJson(res, status, payload) {
     "content-type": "application/json",
     "content-length": Buffer.byteLength(body),
     "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
   });
   res.end(body);
 }
@@ -491,6 +511,10 @@ function dockerPath(target) {
 
 /** Forwards the request to the Docker socket and streams the answer back unchanged. */
 function proxyDocker(req, res, target) {
+  // Streaming answers (followed logs, streamed stats) run until the client ends
+  // them; every other read is a bounded JSON answer and gets a bounded wait, so a
+  // wedged daemon cannot hold the dashboard request (and its socket) forever.
+  const streaming = /[?&](follow|stream)=1\b/.test(target);
   const upstream = dockerRequest(
     {
       method: req.method,
@@ -500,6 +524,7 @@ function proxyDocker(req, res, target) {
     (upstreamRes) => {
       res.writeHead(upstreamRes.statusCode ?? 502, {
         "content-type": upstreamRes.headers["content-type"] ?? "application/json",
+        "x-content-type-options": "nosniff",
       });
       upstreamRes.pipe(res);
 
@@ -513,6 +538,17 @@ function proxyDocker(req, res, target) {
       });
     },
   );
+
+  if (!streaming) {
+    upstream.setTimeout(30_000, () => {
+      if (!res.headersSent) {
+        sendJson(res, 504, { error: "DOCKER_TIMEOUT", message: "Docker API timed out" });
+      } else {
+        res.destroy();
+      }
+      upstream.destroy();
+    });
+  }
 
   upstream.on("error", () => {
     if (res.headersSent) {

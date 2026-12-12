@@ -379,6 +379,19 @@ test("container actions reach Docker when AGENT_ALLOW_ACTIONS is set", async () 
   assert.equal(other.status, 405);
 });
 
+test("a token in the query string does not authorize a container action", async () => {
+  const res = await fetch(`${actionBase}/containers/abc123/start?token=${TOKEN}`, {
+    method: "POST",
+  });
+  assert.equal(res.status, 401);
+  assert.equal((await res.json()).error, "UNAUTHORIZED");
+
+  // Reads keep accepting the query token.
+  const read = await fetch(`${actionBase}/metrics?token=${TOKEN}`);
+  assert.equal(read.status, 200);
+  assert.equal(read.headers.get("x-content-type-options"), "nosniff");
+});
+
 test("the Docker facade answers 502 when the socket is gone", async () => {
   const res = await fetch(`${base}/containers/json`, { headers: auth });
   assert.equal(res.status, 502);

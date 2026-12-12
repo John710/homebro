@@ -80,14 +80,14 @@ more than the dashboard itself.
 The variable names keep their `AGENT_` prefix from the HomeHub Agent era, so an existing
 deployment does not change anything but the image name.
 
-| Variable              | Default                       | Meaning                                                                                                                                                                     |
-| --------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AGENT_PORT`          | `9101`                        | Port to listen on.                                                                                                                                                          |
-| `AGENT_TOKEN`         | _(empty)_                     | Shared secret. When set, every request except the public `/health` probe needs `Authorization: Bearer <token>` (or `?token=`). Without it the agent is open to the network. |
-| `AGENT_HOST_ROOT`     | `/host`                       | Where the host root is mounted read-only, so every disk can be listed. Without `/proc` under it the agent warns at startup and reports the container's own numbers.         |
-| `AGENT_ALLOW_ACTIONS` | _(off)_                       | `1` allows the container start/stop/restart actions.                                                                                                                        |
-| `DOCKER_HOST`         | `unix:///var/run/docker.sock` | Docker endpoint: `unix://<absolute path>`, `http://<host>:<port>` or `https://<host>:<port>`; credentials in the URL are refused.                                           |
-| `APP_VERSION`         | the `package.json` version    | The version `/health` reports; the published image passes its git tag (beta suffix included) here, so a beta image does not look like the release.                          |
+| Variable              | Default                       | Meaning                                                                                                                                                                                                                                |
+| --------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AGENT_PORT`          | `9101`                        | Port to listen on.                                                                                                                                                                                                                     |
+| `AGENT_TOKEN`         | _(empty)_                     | Shared secret. When set, every request except the public `/health` probe needs `Authorization: Bearer <token>` (or, for reads only, `?token=`; container actions always need the header). Without it the agent is open to the network. |
+| `AGENT_HOST_ROOT`     | `/host`                       | Where the host root is mounted read-only, so every disk can be listed. Without `/proc` under it the agent warns at startup and reports the container's own numbers.                                                                    |
+| `AGENT_ALLOW_ACTIONS` | _(off)_                       | `1` allows the container start/stop/restart actions.                                                                                                                                                                                   |
+| `DOCKER_HOST`         | `unix:///var/run/docker.sock` | Docker endpoint: `unix://<absolute path>`, `http://<host>:<port>` or `https://<host>:<port>`; credentials in the URL are refused.                                                                                                      |
+| `APP_VERSION`         | the `package.json` version    | The version `/health` reports; the published image passes its git tag (beta suffix included) here, so a beta image does not look like the release.                                                                                     |
 
 A `DOCKER_HOST` over TCP **is** the Docker API: whoever reaches that port controls the daemon
 unless it is configured with TLS client certificates. Keep it on a trusted network; for the
