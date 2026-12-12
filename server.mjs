@@ -477,8 +477,11 @@ function dockerAvailable() {
   });
 }
 
-/** Container actions are the only writes the facade allows, and only when enabled. */
-const CONTAINER_ACTION = /^\/containers\/[^/]+\/(start|stop|restart)$/;
+/**
+ * The identifier shape every Docker call site accepts (the HomeHub docker-id validation).
+ * Container actions are the only writes the facade allows, and only when enabled.
+ */
+const CONTAINER_ACTION = /^\/containers\/[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,190}\/(start|stop|restart)$/;
 
 /**
  * The Docker reads that HomeHub needs: the container list, one container, its logs and stats, an
@@ -489,7 +492,7 @@ const CONTAINER_ACTION = /^\/containers\/[^/]+\/(start|stop|restart)$/;
 const DOCKER_GET = [
   /^\/version$/,
   /^\/containers\/json$/,
-  /^\/containers\/[^/]+\/(json|logs|stats)$/,
+  /^\/containers\/[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,190}\/(json|logs|stats)$/,
   /^\/images\/.+\/json$/,
 ];
 

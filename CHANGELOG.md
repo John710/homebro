@@ -17,6 +17,8 @@ versions — [Semantic Versioning](https://semver.org/).
   container's own `/proc`.
 - Non-streaming Docker reads time out after 30 seconds instead of waiting on a wedged
   daemon forever; JSON answers carry `x-content-type-options: nosniff`.
+- Container identifiers are validated with the suite's Docker ID shape before anything
+  is forwarded, as in HomeHub.
 
 ## [1.2.0] - 2026-12-12
 

@@ -40,6 +40,8 @@ services:
     read_only: true
     security_opt:
       - no-new-privileges:true
+    init: true
+    stop_grace_period: 30s
     cap_drop:
       - ALL
     pids_limit: 128

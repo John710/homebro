@@ -353,7 +353,11 @@ test("a forwarded request loses the agent token and the authorization header", a
 
 test("a refused Docker path never reaches the daemon", async () => {
   dockerSeen.length = 0;
-  for (const target of ["/info", "/containers/abc/archive?path=/host/etc/hostname"]) {
+  for (const target of [
+    "/info",
+    "/containers/abc/archive?path=/host/etc/hostname",
+    "/containers/bad%20id/json",
+  ]) {
     const res = await fetch(`${proxyBase}${target}`, { headers: auth });
     assert.equal(res.status, 403, target);
   }
