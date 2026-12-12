@@ -3,10 +3,10 @@
  *
  * The server is one file with no dependencies, so the tests spawn it as a child process on a
  * free port (with a token and a Docker socket that does not exist) and cover the paths a
- * dashboard actually uses: health, the build version, metrics, the token check, path traversal, the Docker facade's
- * allowlist and refusals, the container actions when they are enabled, a client that goes away,
- * and the startup validation. One agent talks to a fake Docker server, so the forwarding itself
- * (and the removal of the token from it) is checked without a real daemon.
+ * dashboard actually uses: health, the build version, metrics, the token check, path traversal,
+ * the Docker facade's allowlist and refusals, the container actions when they are enabled, a
+ * client that goes away, and the startup validation. One agent talks to a fake Docker server, so
+ * the forwarding itself (and the removal of the token from it) is checked without a real daemon.
  * Run with `npm test` (Node's built-in runner, no test dependencies).
  */
 
