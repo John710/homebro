@@ -22,9 +22,14 @@ import os from "node:os";
 import path from "node:path";
 
 const NAME = "homebro";
-const VERSION = JSON.parse(
-  fs.readFileSync(new URL("./package.json", import.meta.url), "utf8"),
-).version;
+/**
+ * The version this build carries. Normally package.json's; CI passes the git tag
+ * number (beta suffix included) as a build argument into APP_VERSION, so a beta
+ * image reports "0.2.0-beta.1" instead of pretending to be the release.
+ */
+const VERSION =
+  process.env.APP_VERSION ||
+  JSON.parse(fs.readFileSync(new URL("./package.json", import.meta.url), "utf8")).version;
 
 /* --- configuration ------------------------------------------------------------------------- */
 

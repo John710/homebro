@@ -7,6 +7,11 @@ FROM node:26-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 
+# The version this build reports: CI passes the git tag number (with any beta
+# suffix). Empty outside CI: server.mjs falls back to package.json.
+ARG APP_VERSION=
+ENV APP_VERSION=$APP_VERSION
+
 # The agent has no npm dependencies: only its single source file (and the
 # package.json it reads its version from) is needed.
 COPY server.mjs package.json /app/
