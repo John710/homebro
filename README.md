@@ -87,6 +87,7 @@ deployment does not change anything but the image name.
 | `AGENT_HOST_ROOT`     | `/host`                       | Where the host root is mounted read-only, so every disk can be listed. Without `/proc` under it the agent warns at startup and reports the container's own numbers.         |
 | `AGENT_ALLOW_ACTIONS` | _(off)_                       | `1` allows the container start/stop/restart actions.                                                                                                                        |
 | `DOCKER_HOST`         | `unix:///var/run/docker.sock` | Docker endpoint: `unix://<absolute path>`, `http://<host>:<port>` or `https://<host>:<port>`; credentials in the URL are refused.                                           |
+| `APP_VERSION`         | the `package.json` version    | The version `/health` reports; the published image passes its git tag (beta suffix included) here, so a beta image does not look like the release.                          |
 
 A `DOCKER_HOST` over TCP **is** the Docker API: whoever reaches that port controls the daemon
 unless it is configured with TLS client certificates. Keep it on a trusted network; for the

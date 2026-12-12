@@ -3,7 +3,7 @@
  *
  * The server is one file with no dependencies, so the tests spawn it as a child process on a
  * free port (with a token and a Docker socket that does not exist) and cover the paths a
- * dashboard actually uses: health, metrics, the token check, path traversal, the Docker facade's
+ * dashboard actually uses: health, the build version, metrics, the token check, path traversal, the Docker facade's
  * allowlist and refusals, the container actions when they are enabled, a client that goes away,
  * and the startup validation. One agent talks to a fake Docker server, so the forwarding itself
  * (and the removal of the token from it) is checked without a real daemon.
@@ -31,6 +31,7 @@ const AGENT_VARS = [
   "AGENT_TOKEN",
   "AGENT_HOST_ROOT",
   "AGENT_ALLOW_ACTIONS",
+  "APP_VERSION",
   "DOCKER_HOST",
 ];
 
@@ -236,6 +237,16 @@ test("health is a public liveness probe and reports the agent identity with the 
   assert.equal(body.name, "homebro");
   assert.equal(body.version, pkg.version);
   assert.equal(typeof body.docker, "boolean");
+});
+
+test("APP_VERSION from the build wins over package.json", async () => {
+  const built = await startAgent({ APP_VERSION: "9.9.9-beta.1" });
+  try {
+    const res = await fetch(`${built.url}/health`, { headers: auth });
+    assert.equal((await res.json()).version, "9.9.9-beta.1");
+  } finally {
+    await stop(built.proc);
+  }
 });
 
 test("metrics answers in the HomeHub shape", async () => {

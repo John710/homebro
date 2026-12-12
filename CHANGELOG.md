@@ -5,6 +5,14 @@ versions — [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-12
+
+### Added
+
+- `/health` reports the version of the build: CI passes the git tag number (beta suffix included)
+  as `APP_VERSION`, so a `v1.2.0-beta.1` image says `1.2.0-beta.1` instead of the release version
+  in `package.json`; a local build falls back to `package.json`.
+
 ## [1.1.4] - 2026-12-12
 
 ### Added
