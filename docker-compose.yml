@@ -7,9 +7,12 @@ services:
     container_name: homebro
     restart: unless-stopped
     ports:
-      # The agent port on the host; the same URL is used in the HomeHub connection.
-      - "9101:9101"
+      # The published port; the agent always listens on 9101 inside. Change it on the host with
+      # HOMEBRO_PORT in .env, and use the same port in the HomeHub connection URL.
+      - "${HOMEBRO_PORT:-9101}:9101"
     environment:
+      # The port inside the container; the mapping above is the only knob to change.
+      AGENT_PORT: "9101"
       # Shared secret (required here). Must match the token of the connection in HomeHub. The
       # agent is open to everyone on the network when it is empty, so this file refuses to start
       # without it; remove the ":?" guard if you really want an open agent on a trusted network.
@@ -18,7 +21,8 @@ services:
       # AGENT_ALLOW_ACTIONS: "1"
       # Where the host root is mounted read-only (default /host, see the volume below).
       # AGENT_HOST_ROOT: "/host"
-      # How the Docker API is reached; only unix://<path> and http://<host>:<port> are supported.
+      # How the Docker API is reached: unix://<absolute path>, http://<host>:<port> or
+      # https://<host>:<port> (no credentials in the URL).
       # DOCKER_HOST: "unix:///var/run/docker.sock"
     volumes:
       # The host root, read-only, so every disk of the host can be listed.

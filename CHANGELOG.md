@@ -10,29 +10,47 @@ versions — [Semantic Versioning](https://semver.org/).
 - `/metrics` reports `network` (throughput in bits per second since the previous read) and `tempC`
   (the hottest CPU thermal zone), the fields HomeHub's System widget shows for a host.
 - Smoke tests for the token refusals, the query-string token, path traversal, the enabled
-  container actions and the token redaction in the log.
+  container actions, a client that disconnects, the missing host root and the startup validation;
+  a fake Docker server checks what the facade forwards and that the token is not forwarded.
 
 ### Changed
 
+- The Docker facade is an allowlist: only the reads HomeHub makes (`/version`,
+  `/containers/json`, `/containers/<id>/(json|logs|stats)`, `/images/<reference>/json`) are
+  forwarded, everything else answers `403 FORBIDDEN`. Docker's `archive`, `info` and `configs`
+  routes read the whole host, so a leaked token can no longer reach them.
 - `/health` is a public liveness probe (`{status: "ok"}`) like the other suite apps; the
-  identity detail (hostname, Docker proof) is still reported to an authorized caller.
+  identity detail (hostname, Docker proof) is still reported to an authorized caller. The README
+  says plainly that the answer cannot validate the token.
 - The reported version is read from `package.json` — no second hardcoded copy in `server.mjs`.
 - The Docker facade strips the agent's `token` query parameter before forwarding, so the secret
   no longer reaches the Docker daemon; the `..` guard now checks the path only, not the query.
 - The sample compose runs read-only, drops capabilities and refuses to start without
-  `AGENT_TOKEN`.
+  `AGENT_TOKEN`; the published port comes from `HOMEBRO_PORT`, and `AGENT_PORT` is fixed inside
+  the container, so the mapping cannot drift.
+- A missing host root (`/proc` under `AGENT_HOST_ROOT`) is reported at startup instead of
+  silently reporting the container's own numbers.
+- Disk usage is cached for 15 seconds, so a hung NFS/CIFS mount cannot stall `/health` and
+  `/metrics` on every request.
+- `DOCKER_HOST` accepts `https://<host>:<port>` as well as `http://`, and a unix socket path must
+  be absolute; credentials in the URL are refused instead of silently dropped.
+- A beta tag passes the version guard and publishes a pre-release without moving `latest`.
 - Release notes start at the previous published stable release, so a failed tag no longer hides
-  its commits from the next one.
+  its commits from the next one; the previous release is chosen by version, not creation date.
 - The image is built on every push and pull request, not only on a tag.
+- `engines.node` is `>=26`, matching the image and CI; the package names its `license` and
+  `repository`.
 
 ### Fixed
 
 - A Docker response that dies mid-body no longer leaves the dashboard request hanging: the client
   connection is closed instead.
+- A JSON answer is not written to a response whose client has already gone.
 - `AGENT_PORT`, `AGENT_HOST_ROOT` and a `DOCKER_HOST` without a host are validated at startup
   instead of failing with a stack trace.
 - `/health` reports the host's own name from the mounted host root instead of the container id.
 - JSON answers are sent with `Cache-Control: no-store`.
+- `scripts/release-notes.mjs` no longer drops the root commit when there is no previous release.
 
 ## [1.1.3] - 2026-12-11
 
@@ -66,8 +84,8 @@ versions — [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- Smoke tests (`npm test`): health, metrics, the token check and the Docker facade's refusal
-  paths against a spawned server.
+- Smoke tests (`npm test`): the health token, the metrics shape, the actions refused without the
+  flag and the missing-socket answer of the facade, against a spawned server.
 
 ## [1.0.0] - 2026-12-10
 

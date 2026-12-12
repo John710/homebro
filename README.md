@@ -22,11 +22,12 @@ its image is `node:26-alpine` with those two files copied in — nothing else is
 
 ## Endpoints
 
-| Method | Path            | What it does                                                     |
-| ------ | --------------- | ---------------------------------------------------------------- |
-| GET    | `/health`       | Liveness: `{status:"ok"}`; the identity is added with the token. |
-| GET    | `/metrics`      | Host metrics (see the shape below).                              |
-| *      | everything else | Forwarded to the Docker API (read-only, see below).              |
+| Method | Path                                     | What it does                                                                       |
+| ------ | ---------------------------------------- | ---------------------------------------------------------------------------------- |
+| GET    | `/health`                                | Public liveness (`{status:"ok"}`); with the token the host name and a Docker ping. |
+| GET    | `/metrics`                               | Host metrics (see the shape below).                                                |
+| GET    | `/version`, `/containers/…`, `/images/…` | The read-only Docker set HomeHub needs (see below).                                |
+| POST   | `/containers/…/(start\|stop\|restart)`   | The container actions, only with `AGENT_ALLOW_ACTIONS=1`.                          |
 
 `/metrics` answers in the same shape HomeHub uses for its own host, so the System
 widget can talk to the agent instead of reading `/proc` itself:
@@ -59,9 +60,20 @@ widget can talk to the agent instead of reading `/proc` itself:
 `network` and `tempC` are `null` when the host does not report them (the first read has no
 throughput to diff against, and a host without a thermal zone has no temperature).
 
-Every other path is forwarded to the Docker socket: `GET` always (so the Containers
-widget can list, inspect and read stats), and `POST` only for
-`/containers/<id>/(start|stop|restart)` and only when `AGENT_ALLOW_ACTIONS=1`.
+Every other path is refused with `403 {error:"FORBIDDEN"}`. The facade is an allowlist of the
+Docker reads HomeHub actually makes:
+
+- `GET /version` — the daemon version;
+- `GET /containers/json`, `GET /containers/<id>/json` — the container list and one container;
+- `GET /containers/<id>/logs`, `GET /containers/<id>/stats` — logs and one stats sample;
+- `GET /images/<reference>/json` — the image behind a container;
+- `POST /containers/<id>/(start|stop|restart)` — the actions, and only with
+  `AGENT_ALLOW_ACTIONS=1`.
+
+A Docker endpoint is root-equivalent: its own `archive` route downloads arbitrary files from the
+host (a `:ro` socket mount does not restrict the API), and `info`/`configs` expose the whole
+daemon. HomeHub needs none of those, so they are not forwarded: a leaked token is then worth no
+more than the dashboard itself.
 
 ## Environment
 
@@ -72,9 +84,16 @@ deployment does not change anything but the image name.
 | --------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `AGENT_PORT`          | `9101`                        | Port to listen on.                                                                                                                                                          |
 | `AGENT_TOKEN`         | _(empty)_                     | Shared secret. When set, every request except the public `/health` probe needs `Authorization: Bearer <token>` (or `?token=`). Without it the agent is open to the network. |
-| `AGENT_HOST_ROOT`     | `/host`                       | Where the host root is mounted read-only, so every disk can be listed.                                                                                                      |
+| `AGENT_HOST_ROOT`     | `/host`                       | Where the host root is mounted read-only, so every disk can be listed. Without `/proc` under it the agent warns at startup and reports the container's own numbers.         |
 | `AGENT_ALLOW_ACTIONS` | _(off)_                       | `1` allows the container start/stop/restart actions.                                                                                                                        |
-| `DOCKER_HOST`         | `unix:///var/run/docker.sock` | Docker endpoint: `unix://<path>` or `http://<host>:<port>`.                                                                                                                 |
+| `DOCKER_HOST`         | `unix:///var/run/docker.sock` | Docker endpoint: `unix://<absolute path>`, `http://<host>:<port>` or `https://<host>:<port>`; credentials in the URL are refused.                                           |
+
+A `DOCKER_HOST` over TCP **is** the Docker API: whoever reaches that port controls the daemon
+unless it is configured with TLS client certificates. Keep it on a trusted network; for the
+usual setup the socket mount is enough.
+
+`AGENT_HOST_ROOT` must carry the host's `/proc`: without it the agent says so in its log and the
+disk, network, temperature and host-name values describe the container, not the host.
 
 ### The token
 
@@ -92,6 +111,10 @@ the agent open to everyone who can reach the port, so it is meant for a trusted 
 
 `/health` is the one public path: without a token it answers `{status:"ok"}` (liveness only), so a
 plain probe still shows the agent as up when the secret is wrong — the data calls answer 401.
+HomeHub's service check for the HomeBro provider asks `/health`, so a wrong secret shows the agent
+as up there while `/metrics` is already 401; the health answer deliberately says nothing about the
+token, and the dashboard is expected to check the data call instead. Until HomeHub does, treat a
+green service dot as “the process answers”, not as “the secret is right”.
 
 The agent speaks plain HTTP, so the token is not encrypted in transit: keep it on a trusted
 network or behind a TLS reverse proxy/VPN. Prefer `Authorization: Bearer` over `?token=`: URLs are
@@ -131,7 +154,8 @@ and the agent runs as a non-root user.
 The sample `docker-compose.yml` fails closed: it refuses to start while `AGENT_TOKEN` is empty.
 Set it in a `.env` file next to the compose file (see `.env.example`). The agent itself still
 supports running without a token for a trusted network; remove the `:?` guard in the compose
-file for that.
+file for that. The published port comes from `HOMEBRO_PORT` (default `9101`); the agent always
+listens on `9101` inside the container, so that one variable is enough.
 
 ## Connect it to HomeHub
 
@@ -151,8 +175,10 @@ npm test
 ```
 
 `npm test` is the Biome check plus the smoke tests in `tests/`, which spawn the server on a
-free port and cover health, metrics, the token refusals, path traversal, the Docker facade's
-refusal paths, the enabled container actions and the token redaction in the log.
+free port and cover health, metrics, the token refusals, path traversal, the Docker allowlist
+(a fake daemon checks what is forwarded and that the token is not), the enabled container
+actions, a client that disconnects, the missing host root, the startup validation and the token
+redaction in the log.
 
 ## License
 

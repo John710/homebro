@@ -249,13 +249,28 @@ jobs:
           tag="$GITHUB_REF_NAME"
           # The range starts at the previous PUBLISHED release: a failed tag never moves its
           # commits out of the notes (a tag can exist without a release when its build failed).
-          # Stable releases look at the previous published STABLE release, so the beta commits
-          # are counted into the stable notes.
+          # The previous release is the highest version that is an ancestor of this tag, not the
+          # most recently created one, so re-publishing an old tag cannot win. Stable releases
+          # look at the previous published STABLE release, so the beta commits are counted into
+          # the stable notes.
           if [[ "$tag" == *-* ]]; then
-              previous="$(gh release list --limit 100 --json tagName,createdAt --jq '[.[] | select(.tagName != "'"${tag}"'")] | sort_by(.createdAt) | reverse | .[0].tagName // ""')"
+              pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
           else
-              previous="$(gh release list --limit 100 --json tagName,createdAt --jq '[.[] | select(.tagName != "'"${tag}"'" and (.tagName | contains("-") | not))] | sort_by(.createdAt) | reverse | .[0].tagName // ""')"
+              pattern='^v[0-9]+\.[0-9]+\.[0-9]+$'
           fi
+          previous=""
+          while read -r candidate; do
+              if [[ -z "$candidate" || "$candidate" == "$tag" ]]; then
+                  continue
+              fi
+              if git merge-base --is-ancestor "$candidate" "$tag" 2>/dev/null; then
+                  previous="$candidate"
+                  break
+              fi
+          done < <(
+              gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --paginate \
+                  --jq '.[].tag_name' | grep -E "$pattern" | sort -Vr
+          )
           if [ -z "$previous" ]; then previous="$(git rev-list --max-parents=0 HEAD | tail -1)"; fi
           node scripts/release-notes.mjs "$previous" "$tag" > notes.md
           prerelease=""

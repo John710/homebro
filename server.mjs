@@ -6,15 +6,18 @@
  *     socket answers for an authorized caller;
  *   - GET /metrics — host metrics in the same shape as src/lib/system-metrics.ts, so the System
  *     widget can talk to the agent instead of reading /proc and /host itself.
- * Every other path is forwarded to the Docker socket as a read-only facade: GET always, and the
- * container start/stop/restart actions only when AGENT_ALLOW_ACTIONS=1 (see the "Containers"
- * widget). The agent uses Node builtins only, so it needs no npm install and runs from a very
- * small image (see Dockerfile).
+ * A fixed set of read-only Docker GETs (list, inspect, logs, stats, image inspect, version) is
+ * forwarded to the Docker socket; the container start/stop/restart actions are the only writes,
+ * and only when AGENT_ALLOW_ACTIONS=1 (see the "Containers" widget). Everything else is refused:
+ * Docker's own `archive`, `info` and `configs` routes read the whole host, so a leaked token must
+ * not reach them. The agent uses Node builtins only, so it needs no npm install and runs from a
+ * very small image (see Dockerfile).
  */
 
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import https from "node:https";
 import os from "node:os";
 import path from "node:path";
 
@@ -40,28 +43,45 @@ if (!path.isAbsolute(HOST_ROOT)) {
   console.error(`[${NAME}] AGENT_HOST_ROOT must be an absolute path: ${HOST_ROOT}`);
   process.exit(1);
 }
+/** Without /proc under the mounted root the metrics describe the container, not the host. */
+const HOST_ROOT_READY = fs.existsSync(path.join(HOST_ROOT, "proc"));
 /** Container actions stay disabled unless the owner explicitly turns them on. */
 const ALLOW_ACTIONS = process.env.AGENT_ALLOW_ACTIONS === "1";
 const DOCKER_HOST = process.env.DOCKER_HOST ?? "unix:///var/run/docker.sock";
 
 /**
- * The address the Docker daemon is reached at. Only a unix socket and a plain HTTP endpoint are
- * supported, which covers the two usual deployments of the agent (a local socket, or a TCP port
- * published by the daemon).
+ * The address the Docker daemon is reached at, with the transport its scheme needs. A unix socket
+ * and plain or TLS HTTP are supported, which covers the two usual deployments of the agent (a
+ * local socket, or a TCP port published by the daemon). Credentials in the URL are refused instead
+ * of being silently dropped: Docker authenticates with TLS client certificates, not a password.
  */
 function parseDockerHost(value) {
   if (value.startsWith("unix://")) {
     const socketPath = value.slice("unix://".length);
     if (!socketPath) throw new Error(`DOCKER_HOST has no socket path: ${value}`);
-    return { socketPath };
+    if (!path.isAbsolute(socketPath)) {
+      throw new Error(`DOCKER_HOST socket path must be absolute: ${value}`);
+    }
+    return { transport: http.request, options: { socketPath } };
   }
-  if (value.startsWith("http://")) {
+  if (value.startsWith("http://") || value.startsWith("https://")) {
     const url = new URL(value);
     if (!url.hostname) throw new Error(`DOCKER_HOST has no host: ${value}`);
-    return { host: url.hostname, port: url.port ? Number.parseInt(url.port, 10) : 80 };
+    if (url.username || url.password) {
+      throw new Error(`DOCKER_HOST must not carry credentials: ${value}`);
+    }
+    const secure = url.protocol === "https:";
+    return {
+      transport: secure ? https.request : http.request,
+      options: {
+        host: url.hostname,
+        port: url.port ? Number.parseInt(url.port, 10) : secure ? 443 : 80,
+      },
+    };
   }
   throw new Error(
-    `Unsupported DOCKER_HOST, expected unix://<path> or http://<host>:<port>: ${value}`,
+    `Unsupported DOCKER_HOST, expected unix://<path>, http://<host>:<port> or ` +
+      `https://<host>:<port>: ${value}`,
   );
 }
 
@@ -71,6 +91,11 @@ try {
 } catch (error) {
   console.error(`[${NAME}] ${error instanceof Error ? error.message : String(error)}`);
   process.exit(1);
+}
+
+/** One request to the Docker endpoint over the transport its scheme needs. */
+function dockerRequest(options, callback) {
+  return docker.transport({ ...docker.options, ...options }, callback);
 }
 
 /* --- host metrics (mirrors src/lib/system-metrics.ts) -------------------------------------- */
@@ -210,14 +235,23 @@ function unescapeMount(value) {
   });
 }
 
+/** Disks are re-read at most this often, so a dead network mount cannot stall every request. */
+const DISKS_TTL_MS = 15_000;
+/** The last disk list and when it was read; `statfs` on a hung NFS share blocks the whole loop. */
+let disksCache = { at: 0, disks: [] };
+
 /** Every real filesystem of the host, the root disk first. */
 function readDisks() {
+  const now = Date.now();
+  if (now - disksCache.at < DISKS_TTL_MS) return disksCache.disks;
+
+  const disks = [];
   const { file, prefix } = hostMounts();
-  let text;
+  let text = "";
   try {
     text = fs.readFileSync(file, "utf8");
   } catch {
-    return [];
+    // The mount table is unreadable (the host root is gone): no disks until the next try.
   }
 
   // One device may be mounted (or bind-mounted) several times: keep "/" when it is there, else the
@@ -240,7 +274,6 @@ function readDisks() {
     }
   }
 
-  const disks = [];
   for (const [device, mount] of mounts) {
     try {
       const stat = fs.statfsSync(path.join(prefix, mount));
@@ -252,11 +285,13 @@ function readDisks() {
     }
   }
 
-  return disks.sort((a, b) => {
+  disks.sort((a, b) => {
     if (a.mount === "/") return -1;
     if (b.mount === "/") return 1;
     return a.mount.localeCompare(b.mount);
   });
+  disksCache = { at: now, disks };
+  return disks;
 }
 
 /** The previous network counters with the time they were taken, like the CPU sample. */
@@ -378,6 +413,8 @@ function authorized(req, url) {
 }
 
 function sendJson(res, status, payload) {
+  // A client that went away (or a second write after the answer) has nothing to receive.
+  if (res.destroyed || res.writableEnded) return;
   const body = JSON.stringify(payload);
   res.writeHead(status, {
     "content-type": "application/json",
@@ -399,7 +436,7 @@ function redactToken(target) {
 /** Whether the Docker API answers its ping; used by /health. */
 function dockerAvailable() {
   return new Promise((resolve) => {
-    const probe = http.request({ ...docker, method: "GET", path: "/_ping" }, (res) => {
+    const probe = dockerRequest({ method: "GET", path: "/_ping" }, (res) => {
       res.resume();
       const status = res.statusCode ?? 0;
       resolve(status >= 200 && status < 300);
@@ -419,6 +456,19 @@ function dockerAvailable() {
 const CONTAINER_ACTION = /^\/containers\/[^/]+\/(start|stop|restart)$/;
 
 /**
+ * The Docker reads that HomeHub needs: the container list, one container, its logs and stats, an
+ * image by reference, and the daemon version. A Docker endpoint is root-equivalent (its `archive`
+ * route reads the host filesystem, `info` and `configs` the whole daemon), so everything outside
+ * this list is refused rather than forwarded.
+ */
+const DOCKER_GET = [
+  /^\/version$/,
+  /^\/containers\/json$/,
+  /^\/containers\/[^/]+\/(json|logs|stats)$/,
+  /^\/images\/.+\/json$/,
+];
+
+/**
  * The path to forward to the Docker API, or null when it is not safe to use. The value is handed
  * to the socket verbatim, so it must be absolute and must not climb out of the API root. The
  * agent's own token is removed: it is ours, not a Docker query parameter.
@@ -436,9 +486,8 @@ function dockerPath(target) {
 
 /** Forwards the request to the Docker socket and streams the answer back unchanged. */
 function proxyDocker(req, res, target) {
-  const upstream = http.request(
+  const upstream = dockerRequest(
     {
-      ...docker,
       method: req.method,
       path: target,
       headers: { "content-type": "application/json" },
@@ -491,6 +540,8 @@ async function handle(req, res) {
   // Liveness is public, like the other suite apps' /health: an unauthenticated
   // probe gets only {status:"ok"}. The identity detail (hostname, Docker proof)
   // is reported to an authorized caller, which is what the dashboard sends.
+  // A 200 here says nothing about the token: a health check must not be used to
+  // validate the secret (ask /metrics for that, it answers 401 when it is wrong).
   if (method === "GET" && url.pathname === "/health") {
     if (authorized(req, url)) {
       sendJson(res, 200, {
@@ -528,10 +579,18 @@ async function handle(req, res) {
     return;
   }
 
+  const forwardedPath = new URL(forwarded, "http://homebro.local").pathname;
+  if (!isAction && !DOCKER_GET.some((pattern) => pattern.test(forwardedPath))) {
+    sendJson(res, 403, { error: "FORBIDDEN", message: "Docker path is not allowed" });
+    return;
+  }
+
   proxyDocker(req, res, forwarded);
 }
 
 const server = http.createServer((req, res) => {
+  // A dashboard that vanished mid-response must not crash the agent.
+  res.on("error", () => {});
   res.on("finish", () => {
     logRequest(req.method ?? "?", req.url ?? "/", res.statusCode);
   });
@@ -574,6 +633,13 @@ server.listen(PORT, () => {
     `[${NAME}] docker: ${DOCKER_HOST} (actions ${ALLOW_ACTIONS ? "enabled" : "disabled"})`,
   );
   console.log(`[${NAME}] host root: ${HOST_ROOT}`);
+  if (!HOST_ROOT_READY) {
+    console.log(
+      `[${NAME}] WARNING: no host root at ${HOST_ROOT} (its /proc is missing): disks, network, ` +
+        `temperature and the host name fall back to the container. Mount the host root ` +
+        `read-only, see docker-compose.yml.`,
+    );
+  }
   if (!TOKEN) {
     console.log(
       `[${NAME}] WARNING: AGENT_TOKEN is not set, the agent is unauthenticated. ` +

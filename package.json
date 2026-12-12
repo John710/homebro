@@ -4,8 +4,13 @@
   "private": true,
   "type": "module",
   "description": "A tiny metrics and Docker API agent for a remote host (HomeHub)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/John710/homebro.git"
+  },
   "engines": {
-    "node": ">=24"
+    "node": ">=26"
   },
   "scripts": {
     "start": "node server.mjs",

@@ -4,13 +4,16 @@
  * The server is one file with no dependencies, so the tests spawn it as a child process on a
  * free port (with a token and a Docker socket that does not exist) and cover the paths a
  * dashboard actually uses: health, metrics, the token check, path traversal, the Docker facade's
- * refusals and the container actions when they are enabled.
+ * allowlist and refusals, the container actions when they are enabled, a client that goes away,
+ * and the startup validation. One agent talks to a fake Docker server, so the forwarding itself
+ * (and the removal of the token from it) is checked without a real daemon.
  * Run with `npm test` (Node's built-in runner, no test dependencies).
  */
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -22,10 +25,25 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TOKEN = "smoke-token-0123456789abcdef";
 const auth = { Authorization: `Bearer ${TOKEN}` };
 
+/** Every variable the agent reads; a value left in the parent's environment is not trusted. */
+const AGENT_VARS = [
+  "AGENT_PORT",
+  "AGENT_TOKEN",
+  "AGENT_HOST_ROOT",
+  "AGENT_ALLOW_ACTIONS",
+  "DOCKER_HOST",
+];
+
 let child = null;
 let base = "";
 let actionChild = null;
 let actionBase = "";
+let proxyChild = null;
+let proxyBase = "";
+let noRootChild = null;
+let dockerServer = null;
+/** What the fake Docker server received, so forwarding can be checked. */
+const dockerSeen = [];
 let output = "";
 
 function freePort() {
@@ -39,20 +57,25 @@ function freePort() {
   });
 }
 
+function agentEnv(extra = {}) {
+  const env = { ...process.env };
+  for (const name of AGENT_VARS) delete env[name];
+  return {
+    ...env,
+    AGENT_TOKEN: TOKEN,
+    AGENT_HOST_ROOT: "/",
+    DOCKER_HOST: "unix:///nonexistent-homebro.sock",
+    ...extra,
+  };
+}
+
 /** Spawns an agent on a free port and waits until its health probe answers. */
 async function startAgent(extraEnv = {}) {
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
   const proc = spawn(process.execPath, ["server.mjs"], {
     cwd: root,
-    env: {
-      ...process.env,
-      AGENT_PORT: String(port),
-      AGENT_TOKEN: TOKEN,
-      AGENT_HOST_ROOT: "/",
-      DOCKER_HOST: "unix:///nonexistent-homebro.sock",
-      ...extraEnv,
-    },
+    env: agentEnv({ AGENT_PORT: String(port), ...extraEnv }),
     stdio: ["ignore", "pipe", "pipe"],
   });
   proc.stdout.on("data", (chunk) => {
@@ -75,6 +98,14 @@ async function startAgent(extraEnv = {}) {
   throw new Error("the server did not come up");
 }
 
+/** Stops an agent, also when it has already exited (a listener on "exit" would never fire). */
+async function stop(proc) {
+  if (!proc || proc.exitCode !== null) return;
+  proc.kill("SIGTERM");
+  await Promise.race([once(proc, "exit"), new Promise((resolve) => setTimeout(resolve, 3000))]);
+  if (proc.exitCode === null) proc.kill("SIGKILL");
+}
+
 /** A raw request, so the URL parser in fetch cannot normalize ".." away before it is sent. */
 function rawGet(url, target) {
   const { hostname, port } = new URL(url);
@@ -86,6 +117,9 @@ function rawGet(url, target) {
       );
     });
     let data = "";
+    socket.setTimeout(3000, () => {
+      socket.destroy(new Error(`no answer for ${target}`));
+    });
     socket.on("data", (chunk) => {
       data += chunk;
     });
@@ -97,7 +131,68 @@ function rawGet(url, target) {
   });
 }
 
+/** Sends a request and drops the socket before the answer arrives. */
+function abortRequest(url, target, waitMs = 40) {
+  const { hostname, port } = new URL(url);
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(Number(port), hostname, () => {
+      socket.write(
+        `GET ${target} HTTP/1.1\r\nHost: homebro\r\nAuthorization: Bearer ${TOKEN}\r\n` +
+          "Connection: close\r\n\r\n",
+      );
+      setTimeout(() => {
+        socket.destroy();
+        resolve();
+      }, waitMs);
+    });
+    socket.on("error", reject);
+  });
+}
+
+/** Runs the agent to its own exit (a configuration error) and returns the code and the log. */
+function runOnce(extra) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(process.execPath, ["server.mjs"], {
+      cwd: root,
+      env: agentEnv(extra),
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let log = "";
+    proc.stdout.on("data", (chunk) => {
+      log += chunk;
+    });
+    proc.stderr.on("data", (chunk) => {
+      log += chunk;
+    });
+    const timer = setTimeout(() => {
+      proc.kill("SIGKILL");
+      reject(new Error(`the server did not exit: ${log}`));
+    }, 5000);
+    proc.once("exit", (code) => {
+      clearTimeout(timer);
+      resolve({ code, log });
+    });
+  });
+}
+
 before(async () => {
+  const fakePort = await freePort();
+  dockerServer = http.createServer((req, res) => {
+    dockerSeen.push({ url: req.url, authorization: req.headers.authorization });
+    if (req.url.startsWith("/containers/abc/stats")) {
+      // A slow Docker, so a client can go away while the answer is still coming.
+      setTimeout(() => {
+        if (res.destroyed) return;
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end("{}");
+      }, 400);
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ forwarded: req.url }));
+  });
+  await new Promise((resolve) => dockerServer.listen(fakePort, "127.0.0.1", resolve));
+
   const main = await startAgent();
   child = main.proc;
   base = main.url;
@@ -105,13 +200,22 @@ before(async () => {
   const actions = await startAgent({ AGENT_ALLOW_ACTIONS: "1" });
   actionChild = actions.proc;
   actionBase = actions.url;
+
+  const proxy = await startAgent({ DOCKER_HOST: `http://127.0.0.1:${fakePort}` });
+  proxyChild = proxy.proc;
+  proxyBase = proxy.url;
+
+  const noRoot = await startAgent({ AGENT_HOST_ROOT: "/nonexistent-homebro-root" });
+  noRootChild = noRoot.proc;
 });
 
 after(async () => {
-  for (const proc of [child, actionChild]) {
-    if (!proc) continue;
-    proc.kill("SIGTERM");
-    await once(proc, "exit").catch(() => {});
+  for (const proc of [child, actionChild, proxyChild, noRootChild]) {
+    await stop(proc);
+  }
+  if (dockerServer) {
+    dockerServer.closeAllConnections();
+    await new Promise((resolve) => dockerServer.close(resolve));
   }
 });
 
@@ -165,6 +269,9 @@ test("the token never reaches the log", async () => {
   await res.text();
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(output.includes(TOKEN), false);
+  // The line is still logged, with the value replaced: the test proves the redaction, not a
+  // missing log entry.
+  assert.match(output, /GET \/containers\/json\?token=\*\*\* 502/);
 });
 
 test("the Docker facade refuses path traversal and keeps the query intact", async () => {
@@ -181,6 +288,65 @@ test("the Docker facade refuses path traversal and keeps the query intact", asyn
     headers: auth,
   });
   assert.equal(filtered.status, 502);
+});
+
+test("the Docker facade forwards only the reads HomeHub needs", async () => {
+  for (const target of [
+    "/info",
+    "/events",
+    "/system/df",
+    "/images/json",
+    "/containers/abc/archive?path=/etc/hostname",
+    "/containers/abc/delete",
+    "/configs",
+  ]) {
+    const res = await fetch(`${base}${target}`, { headers: auth });
+    assert.equal(res.status, 403, target);
+    assert.equal((await res.json()).error, "FORBIDDEN");
+  }
+
+  // The allowlisted paths are not refused by the facade itself (502: there is no socket here).
+  for (const target of [
+    "/version",
+    "/containers/json",
+    "/containers/abc/json",
+    "/containers/abc/logs?tail=10",
+    "/containers/abc/stats?stream=false",
+    "/images/ghcr.io/john710/homebro:latest/json",
+  ]) {
+    const res = await fetch(`${base}${target}`, { headers: auth });
+    assert.equal(res.status, 502, target);
+  }
+});
+
+test("a forwarded request loses the agent token and the authorization header", async () => {
+  dockerSeen.length = 0;
+  const res = await fetch(`${proxyBase}/containers/json?all=1&token=${TOKEN}`, { headers: auth });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { forwarded: "/containers/json?all=1" });
+  assert.deepEqual(
+    dockerSeen.map((seen) => seen.url),
+    ["/containers/json?all=1"],
+  );
+  assert.equal(dockerSeen[0].authorization, undefined);
+
+  dockerSeen.length = 0;
+  const image = await fetch(`${proxyBase}/images/ghcr.io/john710/homebro:latest/json`, {
+    headers: auth,
+  });
+  assert.equal(image.status, 200);
+  assert.deepEqual(await image.json(), {
+    forwarded: "/images/ghcr.io/john710/homebro:latest/json",
+  });
+});
+
+test("a refused Docker path never reaches the daemon", async () => {
+  dockerSeen.length = 0;
+  for (const target of ["/info", "/containers/abc/archive?path=/host/etc/hostname"]) {
+    const res = await fetch(`${proxyBase}${target}`, { headers: auth });
+    assert.equal(res.status, 403, target);
+  }
+  assert.deepEqual(dockerSeen, []);
 });
 
 test("container actions stay refused without AGENT_ALLOW_ACTIONS", async () => {
@@ -208,4 +374,36 @@ test("the Docker facade answers 502 when the socket is gone", async () => {
   const body = await res.json();
   assert.equal(body.error, "DOCKER_UNAVAILABLE");
   assert.equal(typeof body.message, "string");
+});
+
+test("a client that goes away does not take the agent down", async () => {
+  await abortRequest(base, "/metrics");
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  await abortRequest(proxyBase, "/containers/abc/stats?stream=false");
+  await new Promise((resolve) => setTimeout(resolve, 600));
+
+  assert.equal(child.exitCode, null);
+  assert.equal(proxyChild.exitCode, null);
+  const res = await fetch(`${base}/health`, { headers: auth });
+  assert.equal(res.status, 200);
+});
+
+test("a missing host root is reported at startup and metrics still answer", async () => {
+  assert.match(output, /WARNING: no host root at \/nonexistent-homebro-root/);
+  const res = await fetch(`${base}/metrics`, { headers: auth });
+  assert.equal(res.status, 200);
+});
+
+test("startup refuses a bad port, a relative socket path and credentials in DOCKER_HOST", async () => {
+  const port = await runOnce({ AGENT_PORT: "not-a-port" });
+  assert.equal(port.code, 1);
+  assert.match(port.log, /AGENT_PORT must be an integer/);
+
+  const relative = await runOnce({ DOCKER_HOST: "unix://relative.sock" });
+  assert.equal(relative.code, 1);
+  assert.match(relative.log, /socket path must be absolute/);
+
+  const credentials = await runOnce({ DOCKER_HOST: "http://user:pass@127.0.0.1:2375" });
+  assert.equal(credentials.code, 1);
+  assert.match(credentials.log, /must not carry credentials/);
 });

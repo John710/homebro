@@ -40,12 +40,19 @@ function repository() {
 }
 
 function commitsBetween(previous, tag) {
-  const out = git(["log", `${previous}..${tag}`, "--no-merges", "--format=%H%x09%s%x09%an%x09%ae"]);
+  // The root commit has no parent, so `root..tag` would drop it: start the history there instead.
+  const range = isRoot(previous) ? tag : `${previous}..${tag}`;
+  const out = git(["log", range, "--no-merges", "--format=%H%x09%s%x09%an%x09%ae"]);
   if (out === "") return [];
   return out.split("\n").map((line) => {
     const [hash, subject, author, email] = line.split("\t");
     return { hash, subject, author, email };
   });
+}
+
+/** Whether a ref is the first commit of the history (it has no parent). */
+function isRoot(ref) {
+  return git(["rev-list", "--parents", "-n", "1", ref]).split(" ").length === 1;
 }
 
 /**
