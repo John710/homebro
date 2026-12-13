@@ -33,11 +33,26 @@ const VERSION =
 
 /* --- configuration ------------------------------------------------------------------------- */
 
-const PORT = Number(process.env.AGENT_PORT ?? "9101");
-if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
-  console.error(
-    `[${NAME}] AGENT_PORT must be an integer between 1 and 65535, got: ${process.env.AGENT_PORT}`,
-  );
+/**
+ * @param {string | undefined} value
+ * @param {number} fallback
+ * @param {string} name
+ * @param {number} [maximum]
+ */
+function parsePositiveInteger(value, fallback, name, maximum = Number.MAX_SAFE_INTEGER) {
+  const text = value?.trim();
+  if (!text) return fallback;
+  const parsed = Number(text);
+  if (!/^\d+$/.test(text) || !Number.isSafeInteger(parsed) || parsed < 1 || parsed > maximum) {
+    throw new Error(`[env] ${name} must be an integer between 1 and ${maximum}`);
+  }
+  return parsed;
+}
+let PORT = 9101;
+try {
+  PORT = parsePositiveInteger(process.env.AGENT_PORT, 9101, "AGENT_PORT", 65535);
+} catch (error) {
+  console.error(`[${NAME}] ${error instanceof Error ? error.message : "Invalid AGENT_PORT"}`);
   process.exit(1);
 }
 /** Empty means the agent is not protected: anyone on the network may call it. */

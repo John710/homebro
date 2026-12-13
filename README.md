@@ -187,4 +187,6 @@ MIT.
 
 ## Development conventions
 
+The internal `AGENT_PORT` uses the suite decimal-integer parser (1–65535); missing or blank values keep 9101. Hexadecimal, scientific notation, fractional and invalid values are refused without logging the supplied value. The agent remains a single file with no runtime dependencies.
+
 The suite uses the same `.gitattributes`: text files use LF on every platform, while binary assets remain byte-for-byte unchanged.

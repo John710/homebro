@@ -22,9 +22,8 @@ USER agent
 
 EXPOSE 9101
 
-# Busybox wget is already part of alpine, so the healthcheck needs no extra tooling. /health
-# answers a public liveness probe, so no token travels in the image's health history.
+# Use the same trimmed/default port as startup. The public liveness probe needs no token.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:${AGENT_PORT:-9101}/health || exit 1
+  CMD node -e "const port=process.env.AGENT_PORT?.trim()||'9101';fetch('http://127.0.0.1:'+port+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 CMD ["node", "/app/server.mjs"]

@@ -5,6 +5,8 @@ versions — [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Validate AGENT_PORT with the shared strict decimal-integer contract and redact invalid values; keep the standalone zero-dependency runtime.
+
 - Align the suite text/binary Git attributes so Windows checkouts keep LF without changing binary assets.
 
 ## [1.2.1] - 2026-12-12
