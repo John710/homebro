@@ -150,17 +150,79 @@ const REAL_FILESYSTEMS = new Set([
 /** Mount points that are system noise on a home dashboard. */
 const SKIP_MOUNTS = ["/boot", "/sys", "/proc", "/dev", "/run", "/snap"];
 
-/** A CPU sample older than this is not a usable base for a delta. */
-const CPU_SAMPLE_MAX_AGE_MS = 60_000;
-/** Window used when no usable previous CPU sample exists. */
-const CPU_SAMPLE_WINDOW_MS = 150;
+/** Shared suite CPU sampling; copied inline into HomeBro to preserve its single runtime file. */
+export const CPU_SAMPLE_MAX_AGE_MS = 60_000;
+export const CPU_SAMPLE_WINDOW_MS = 150;
+
+/** @typedef {{idle: number, total: number}} CpuCounters */
+/** @param {CpuCounters} sample */
+function usableCpuCounters(sample) {
+  return (
+    Number.isFinite(sample.idle) &&
+    Number.isFinite(sample.total) &&
+    sample.idle >= 0 &&
+    sample.total >= sample.idle
+  );
+}
+
+/** @param {CpuCounters} before @param {CpuCounters} after */
+export function cpuPercentBetween(before, after) {
+  if (!usableCpuCounters(before) || !usableCpuCounters(after)) return 0;
+  const total = after.total - before.total;
+  const idle = after.idle - before.idle;
+  if (total <= 0 || idle < 0) return 0;
+  return Math.max(0, Math.min(100, (1 - idle / total) * 100));
+}
 
 /**
- * The previous CPU counters with the time they were taken. The agent is called at arbitrary
- * intervals, so keeping the timestamp lets a stale sample be detected instead of producing a
- * meaningless percentage.
+ * One in-flight measurement serves simultaneous callers. First, stale or reset
+ * samples use a short fresh window; recent increasing counters use their delta.
+ * @param {() => CpuCounters} read
+ * @param {{clock?: () => number, sleep?: (ms: number) => Promise<void>}} options
+ * @returns {() => Promise<number>}
  */
-let prevCpu = null;
+export function createCpuSampler(read, options = {}) {
+  const clock = options.clock ?? Date.now;
+  const sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  /** @type {(CpuCounters & {at: number}) | null} */
+  let previous = null;
+  /** @type {Promise<number> | null} */
+  let pending = null;
+
+  const measure = async () => {
+    try {
+      const first = read();
+      const at = clock();
+      const age = previous ? at - previous.at : Number.POSITIVE_INFINITY;
+      if (
+        previous &&
+        age >= 0 &&
+        age <= CPU_SAMPLE_MAX_AGE_MS &&
+        usableCpuCounters(first) &&
+        first.total > previous.total &&
+        first.idle >= previous.idle
+      ) {
+        const value = cpuPercentBetween(previous, first);
+        previous = { ...first, at };
+        return value;
+      }
+      await sleep(CPU_SAMPLE_WINDOW_MS);
+      const second = read();
+      previous = usableCpuCounters(second) ? { ...second, at: clock() } : null;
+      return cpuPercentBetween(first, second);
+    } catch (error) {
+      previous = null;
+      throw error;
+    }
+  };
+
+  return () => {
+    pending ??= measure().finally(() => {
+      pending = null;
+    });
+    return pending;
+  };
+}
 
 /** Reads a host /proc file: the mounted host root first, the container's own /proc as fallback. */
 function readProcFile(name) {
@@ -204,39 +266,7 @@ function round1(value) {
   return Math.round(value * 10) / 10;
 }
 
-function sleep(ms) {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-/** The busy share between two samples of the CPU counters, clamped to 0..100. */
-function cpuPercentBetween(before, after) {
-  const total = after.total - before.total;
-  if (total <= 0) return 0;
-  const idle = after.idle - before.idle;
-  return Math.max(0, Math.min(100, (1 - idle / total) * 100));
-}
-
-/**
- * CPU usage in percent. A recent previous sample gives an exact delta; otherwise (first call, or a
- * pause longer than a minute) two samples 150 ms apart are taken, so the number is never a cold
- * zero.
- */
-async function readCpuPercent() {
-  const now = readCpu();
-  if (prevCpu && now.total > prevCpu.total && Date.now() - prevCpu.at <= CPU_SAMPLE_MAX_AGE_MS) {
-    const value = cpuPercentBetween(prevCpu, now);
-    prevCpu = { ...now, at: Date.now() };
-    return value;
-  }
-
-  await sleep(CPU_SAMPLE_WINDOW_MS);
-  const second = readCpu();
-  const value = second.total > now.total ? cpuPercentBetween(now, second) : 0;
-  prevCpu = { ...second, at: Date.now() };
-  return value;
-}
+const readCpuPercent = createCpuSampler(readCpu);
 
 /** The mount table to read and the prefix the statfs paths need. */
 function hostMounts() {
@@ -394,7 +424,7 @@ function readTemp() {
   return null;
 }
 
-async function readSystemMetrics() {
+export async function readSystemMetrics() {
   let cpuPercent = 0;
   try {
     cpuPercent = await readCpuPercent();
@@ -679,30 +709,32 @@ function shutdown(signal) {
   }, 2000).unref();
 }
 
-process.on("SIGTERM", () => {
-  shutdown("SIGTERM");
-});
-process.on("SIGINT", () => {
-  shutdown("SIGINT");
-});
+if (import.meta.main) {
+  process.on("SIGTERM", () => {
+    shutdown("SIGTERM");
+  });
+  process.on("SIGINT", () => {
+    shutdown("SIGINT");
+  });
 
-server.listen(PORT, () => {
-  console.log(`[${NAME}] v${VERSION} listening on 0.0.0.0:${PORT}`);
-  console.log(
-    `[${NAME}] docker: ${DOCKER_HOST} (actions ${ALLOW_ACTIONS ? "enabled" : "disabled"})`,
-  );
-  console.log(`[${NAME}] host root: ${HOST_ROOT}`);
-  if (!HOST_ROOT_READY) {
+  server.listen(PORT, () => {
+    console.log(`[${NAME}] v${VERSION} listening on 0.0.0.0:${PORT}`);
     console.log(
-      `[${NAME}] WARNING: no host root at ${HOST_ROOT} (its /proc is missing): disks, network, ` +
-        `temperature and the host name fall back to the container. Mount the host root ` +
-        `read-only, see docker-compose.yml.`,
+      `[${NAME}] docker: ${DOCKER_HOST} (actions ${ALLOW_ACTIONS ? "enabled" : "disabled"})`,
     );
-  }
-  if (!TOKEN) {
-    console.log(
-      `[${NAME}] WARNING: AGENT_TOKEN is not set, the agent is unauthenticated. ` +
-        `Generate one with: openssl rand -hex 32`,
-    );
-  }
-});
+    console.log(`[${NAME}] host root: ${HOST_ROOT}`);
+    if (!HOST_ROOT_READY) {
+      console.log(
+        `[${NAME}] WARNING: no host root at ${HOST_ROOT} (its /proc is missing): disks, network, ` +
+          `temperature and the host name fall back to the container. Mount the host root ` +
+          `read-only, see docker-compose.yml.`,
+      );
+    }
+    if (!TOKEN) {
+      console.log(
+        `[${NAME}] WARNING: AGENT_TOKEN is not set, the agent is unauthenticated. ` +
+          `Generate one with: openssl rand -hex 32`,
+      );
+    }
+  });
+}

@@ -190,3 +190,5 @@ MIT.
 The internal `AGENT_PORT` uses the suite decimal-integer parser (1–65535); missing or blank values keep 9101. Hexadecimal, scientific notation, fractional and invalid values are refused without logging the supplied value. The agent remains a single file with no runtime dependencies.
 
 The suite uses the same `.gitattributes`: text files use LF on every platform, while binary assets remain byte-for-byte unchanged.
+
+CPU sampling follows the same contract in HomeHub and HomeBro: the first read, a reset or a sample older than 60 seconds uses a 150 ms window; recent samples use their counter delta. Concurrent callers share one measurement.
