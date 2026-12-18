@@ -192,3 +192,7 @@ The internal `AGENT_PORT` uses the suite decimal-integer parser (1–65535); mis
 The suite uses the same `.gitattributes`: text files use LF on every platform, while binary assets remain byte-for-byte unchanged.
 
 CPU sampling follows the same contract in HomeHub and HomeBro: the first read, a reset or a sample older than 60 seconds uses a 150 ms window; recent samples use their counter delta. Concurrent callers share one measurement.
+
+## Keeping suite copies in sync
+
+Run `node scripts/check-suite.mjs` to verify copied suite sources against the shared manifest. Pass `--peer homehub=../homehub`, `--peer familee=../familee`, `--peer finapp=../finapp`, and `--peer homebro=../homebro` as needed, omitting this project or pointing it to the same checkout. Add `--refresh` only after copying deliberate changes to all four checkouts: refresh rejects different sources and needs all four repositories. Commit identical manifests. Only CRLF is normalized; the HomeBro CPU sampler is checked as an embedded region. The checker neither downloads nor executes peer code.
