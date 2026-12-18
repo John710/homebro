@@ -5,6 +5,8 @@ versions — [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Share container file-secret loading, runtime and test/release tooling; run web images without root, stage actual native driver closures, and gate tag-only publication on runtime, SQL and notification contracts. Existing volume ownership requires explicit preparation.
+
 - Share CPU sampling with the suite: use a fresh 150 ms window on first, stale or reset reads, coalesce concurrent measurements, and cover both actual metrics readers with identical contract fixtures.
 
 - Validate AGENT_PORT with the shared strict decimal-integer contract and redact invalid values; keep the standalone zero-dependency runtime.

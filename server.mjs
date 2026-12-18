@@ -56,6 +56,27 @@ try {
   process.exit(1);
 }
 /** Empty means the agent is not protected: anyone on the network may call it. */
+// suite:file-secrets:start
+export function loadSecretFiles(names, target = process.env) {
+  for (const name of names) {
+    const file = target[`${name}_FILE`];
+    if (!file?.trim()) continue;
+    if (target[name]?.trim()) throw new Error(`[env] Configure either ${name} or ${name}_FILE`);
+    let value;
+    try {
+      const stat = fs.statSync(file);
+      if (!stat.isFile() || stat.size > 1048576) throw new Error("Invalid secret file");
+      value = fs.readFileSync(file, "utf8").replace(/\r?\n$/, "");
+    } catch {
+      throw new Error(`[env] Cannot read ${name}_FILE`);
+    }
+    if (value.length === 0) throw new Error(`[env] ${name}_FILE is empty`);
+    target[name] = value;
+  }
+}
+// suite:file-secrets:end
+loadSecretFiles(["AGENT_TOKEN"]);
+
 const TOKEN = process.env.AGENT_TOKEN ?? "";
 /** Where the host root is mounted read-only, so every disk of the host can be listed. */
 const HOST_ROOT = process.env.AGENT_HOST_ROOT ?? "/host";
