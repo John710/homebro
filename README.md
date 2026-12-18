@@ -192,3 +192,5 @@ The internal `AGENT_PORT` uses the suite decimal-integer parser (1–65535); mis
 The suite uses the same `.gitattributes`: text files use LF on every platform, while binary assets remain byte-for-byte unchanged.
 
 CPU sampling follows the same contract in HomeHub and HomeBro: the first read, a reset or a sample older than 60 seconds uses a 150 ms window; recent samples use their counter delta. Concurrent callers share one measurement.
+
+Linux host metrics use the same reader in HomeHub and HomeBro (embedded in the agent, with no extra runtime file). It prefers mounted host proc files with per-file fallback, caches disk statistics for fifteen seconds, filters/deduplicates mount rows, and treats missing/reset network counters as a fresh baseline. Shared filesystem/clock vectors cover memory, mounts, thermal zones and network rates alongside the CPU contracts.
