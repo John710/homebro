@@ -1,78 +1,122 @@
-# Publishes the agent image to the GitHub Container Registry.
-#
-# A version tag (vX.Y.Z, or a beta vX.Y.Z-beta.N) builds and pushes ghcr.io/<owner>/homebro with
-# the exact-version tag; a stable tag also moves X.Y and latest, a beta does not. The tag must
-# match the version in package.json, so an image never carries a wrong number.
-# A version tag may also be started by hand: gh workflow run docker.yml --ref vX.Y.Z.
-#
-# Every push to main and every pull request runs the same test job - the Biome check and the
-# smoke tests - without publishing anything, so a break is seen before a tag is made rather than
-# on it. Only a version tag builds an image.
-#
-# The image is published only once the "test" job is green. The image is built for linux/amd64
-# and linux/arm64, each on a runner of its own architecture (ubuntu-24.04-arm for arm64, free
-# for a public repository): emulating arm64 on amd64 is many times slower, and a Raspberry Pi
-# pulls the arm64 half of the manifest list. Each build pushes by digest and the merge job joins
-# the two digests into one manifest list.
-#
-# Once the image is out, two more jobs run on the tag: Trivy scans the published image and
-# reports what it finds without failing the run, and the GitHub release "HomeBro X.Y.Z" is
-# created with the notes of scripts/release-notes.mjs, so a release no longer waits for a
-# hand-made one.
-#
-# Third-party actions are pinned to a full commit SHA; the version is kept in the comment next to it.
-
+# Shared suite workflow. Domain capabilities are read from package.json and source presence.
 name: docker
-
 on:
   push:
     branches: [main]
     tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*"]
   pull_request:
   workflow_dispatch:
-
 permissions:
   contents: read
-
 concurrency:
   group: docker-${{ github.ref }}
   cancel-in-progress: false
-
 jobs:
-  test:
+  prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    outputs:
+      database: ${{ steps.app.outputs.database }}
+      notifications: ${{ steps.app.outputs.notifications }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - id: app
+        env:
+          IS_TAG: ${{ github.ref_type == 'tag' }}
+        run: |
+          node --input-type=module <<'JS' >> "$GITHUB_OUTPUT"
+          import fs from 'node:fs';
+          import {validatePackageTag} from './scripts/release.mjs';
+          const pkg=JSON.parse(fs.readFileSync('package.json','utf8'));
+          if(process.env.IS_TAG==='true')validatePackageTag(process.env.GITHUB_REF_NAME,pkg.version);
+          console.log('database='+fs.existsSync('src/db'));
+          console.log('notifications='+fs.existsSync('tools/shoutrrr/go.mod'));
+          JS
+  test:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
           cache: npm
-
-      - name: The dependencies
-        run: npm ci
-
-      - name: Linter and smoke tests
-        run: npm test
-
-      # The Dockerfile is a build input like any other: a broken HEALTHCHECK or COPY is caught
-      # here, on the push or pull request, instead of on the tag that tries to publish it.
-      - name: The image builds
-        run: docker build --tag homebro:test .
-
-  # One build per architecture, each on a runner of that architecture. The digest of a build is
-  # handed to the merge job through an artifact: a manifest list cannot be made from a tag that
-  # does not exist yet.
+      - run: npm ci --no-audit --fund=false
+      - name: Shared source contract
+        run: node scripts/check-suite.mjs
+      - run: npm test
+      - name: Production image (runs the application's production build)
+        run: docker build --tag suite-ci:test .
+      - name: Runtime permissions and health
+        run: node scripts/test-container.mjs suite-ci:test
+  database-test:
+    needs: prepare
+    if: needs.prepare.outputs.database == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: suite
+          POSTGRES_PASSWORD: suite
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U suite -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+      mysql:
+        image: mysql:9
+        env:
+          MYSQL_ROOT_PASSWORD: suite
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -psuite"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --no-audit --fund=false
+      - name: SQL smoke tools
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Real drivers, migrations twice, invitation adapters and domain SQL smoke
+        env:
+          CI_DATABASE_FIXTURE: "1"
+          CI_POSTGRES_URL: postgres://suite:suite@127.0.0.1:5432/postgres
+          CI_MYSQL_URL: mysql://root:suite@127.0.0.1:3306/mysql
+        run: node scripts/test-databases.mjs
+  notification-test:
+    needs: prepare
+    if: needs.prepare.outputs.notifications == 'true'
+    runs-on: ubuntu-latest
+    container: golang:1.27
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Notification gateway tests
+        working-directory: tools/shoutrrr
+        run: go test ./...
   image:
-    needs: test
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [prepare, test, database-test, notification-test]
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.test.result == 'success' && (needs.database-test.result == 'success' || needs.database-test.result == 'skipped') && (needs.notification-test.result == 'success' || needs.notification-test.result == 'skipped')
     permissions:
       contents: read
       packages: write
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -124,8 +168,8 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},enable=${{ !contains(github.ref, '-') }}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
 
-      # The tag number this image reports (beta suffix included); a branch build
-      # carries the empty string and package.json speaks instead.
+      # The tag number this image carries into the footer (beta suffix included);
+      # a branch build carries the empty string and package.json speaks instead.
       - name: The version this build carries
         id: ver
         run: |
@@ -135,8 +179,8 @@ jobs:
             echo "version=" >> "$GITHUB_OUTPUT"
           fi
 
-      # A layer cache of its own per architecture, so the two builds do not chase each other out of
-      # the same cache scope.
+      # A layer cache of its own per architecture, so the two builds do not chase each other
+      # out of the same cache scope.
       - name: Build by digest
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -148,6 +192,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
           build-args: |
             APP_VERSION=${{ steps.ver.outputs.version }}
+            FAMILEE_VERSION=${{ steps.ver.outputs.version }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
 
       - name: Keep the digest
@@ -239,7 +284,7 @@ jobs:
           TRIVY_USERNAME: ${{ github.actor }}
           TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
 
-  # The GitHub release of the tag, titled "HomeBro X.Y.Z", with the notes of
+  # The GitHub release of the tag, titled "HomeHub X.Y.Z", with the notes of
   # scripts/release-notes.mjs: the commits since the previous tag, grouped by their type. It runs
   # once the image is out, so a release never points at an image that failed to publish.
   release:
@@ -258,38 +303,4 @@ jobs:
       - name: The notes and the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          tag="$GITHUB_REF_NAME"
-          # The range starts at the previous PUBLISHED release: a failed tag never moves its
-          # commits out of the notes (a tag can exist without a release when its build failed).
-          # The previous release is the highest version that is an ancestor of this tag, not the
-          # most recently created one, so re-publishing an old tag cannot win. Stable releases
-          # look at the previous published STABLE release, so the beta commits are counted into
-          # the stable notes.
-          if [[ "$tag" == *-* ]]; then
-              pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
-          else
-              pattern='^v[0-9]+\.[0-9]+\.[0-9]+$'
-          fi
-          previous=""
-          while read -r candidate; do
-              if [[ -z "$candidate" || "$candidate" == "$tag" ]]; then
-                  continue
-              fi
-              if git merge-base --is-ancestor "$candidate" "$tag" 2>/dev/null; then
-                  previous="$candidate"
-                  break
-              fi
-          done < <(
-              gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --paginate \
-                  --jq '.[].tag_name' | grep -E "$pattern" | sort -Vr
-          )
-          if [ -z "$previous" ]; then previous="$(git rev-list --max-parents=0 HEAD | tail -1)"; fi
-          node scripts/release-notes.mjs "$previous" "$tag" > notes.md
-          prerelease=""
-          if [[ "$tag" == *-* ]]; then prerelease="--prerelease"; fi
-          if gh release view "$tag" > /dev/null 2>&1; then
-              gh release edit "$tag" --title "HomeBro ${tag#v}" --notes-file notes.md $prerelease
-          else
-              gh release create "$tag" --title "HomeBro ${tag#v}" --notes-file notes.md --verify-tag $prerelease
-          fi
+        run: node scripts/release.mjs
