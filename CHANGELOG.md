@@ -5,6 +5,8 @@ versions — [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Reject whitespace-only agent token files before startup and clear inherited token-file settings in smoke fixtures.
+
 - Add an offline shared-source manifest gate and cross-repository drift/refresh contracts, including the CPU sampler embedded in HomeBro.
 
 - Share container file-secret loading, runtime and test/release tooling; run web images without root, stage actual native driver closures, and gate tag-only publication on runtime, SQL and notification contracts. Existing volume ownership requires explicit preparation.

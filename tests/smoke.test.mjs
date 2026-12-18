@@ -13,8 +13,10 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -29,6 +31,7 @@ const auth = { Authorization: `Bearer ${TOKEN}` };
 const AGENT_VARS = [
   "AGENT_PORT",
   "AGENT_TOKEN",
+  "AGENT_TOKEN_FILE",
   "AGENT_HOST_ROOT",
   "AGENT_ALLOW_ACTIONS",
   "APP_VERSION",
@@ -434,4 +437,21 @@ test("startup refuses a bad port, a relative socket path and credentials in DOCK
   const credentials = await runOnce({ DOCKER_HOST: "http://user:pass@127.0.0.1:2375" });
   assert.equal(credentials.code, 1);
   assert.match(credentials.log, /must not carry credentials/);
+});
+
+test("startup refuses whitespace-only token files before reaching Docker or listening", async () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), "suite-agent-token-"));
+  const file = path.join(directory, "token");
+  try {
+    for (const value of ["   \n", "\t \r\n"]) {
+      writeFileSync(file, value);
+      const result = await runOnce({ AGENT_TOKEN: "", AGENT_TOKEN_FILE: file, DOCKER_HOST: "unsupported-test://" });
+      assert.equal(result.code, 1);
+      assert.match(result.log, /AGENT_TOKEN_FILE is empty/);
+      assert.doesNotMatch(result.log, /listening on|Unsupported DOCKER_HOST/);
+      assert.equal(readFileSync(file, "utf8"), value);
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

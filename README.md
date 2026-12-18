@@ -210,3 +210,5 @@ The shared CI tests code, builds the full runtime image and checks its non-root 
 Deployment remains an explicit operation. Public examples must use operator-supplied network addresses, resource limits, file-backed secrets and a reverse proxy; no owner's infrastructure belongs in repository files. Existing local Compose files are not changed by this infrastructure refactor.
 
 Linux host metrics use the same reader in HomeHub and HomeBro (embedded in the agent, with no extra runtime file). It prefers mounted host proc files with per-file fallback, caches disk statistics for fifteen seconds, filters/deduplicates mount rows, and treats missing/reset network counters as a fresh baseline. Shared filesystem/clock vectors cover memory, mounts, thermal zones and network rates alongside the CPU contracts.
+
+Whitespace-only agent token files are rejected before startup. Agent smoke fixtures explicitly clear inherited token-file settings.
