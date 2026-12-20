@@ -3,14 +3,17 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
-const agent = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).name === "homebro";
+const agent =
+  JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).name === "homebro";
 if (agent) {
   process.env.AGENT_PORT = "9101";
   process.env.AGENT_HOST_ROOT = "/suite-unmounted";
   process.env.DOCKER_HOST = "unix:///tmp/suite-unused.sock";
   delete process.env.AGENT_TOKEN_FILE;
 }
-const { createLinuxMetricsReader } = await import(agent ? "../server.mjs" : "../src/lib/linux-metrics.mjs");
+const { createLinuxMetricsReader } = await import(
+  agent ? "../server.mjs" : "../src/lib/linux-metrics.mjs"
+);
 
 function fixture() {
   let now = 0;
@@ -34,20 +37,67 @@ function fixture() {
       if (!files.has(file)) throw new Error("fixture file absent");
       return files.get(file);
     },
-    accessSync(file) { if (!files.has(file)) throw new Error("fixture file absent"); },
-    readdirSync(file) { if (!directories.has(file)) throw new Error("fixture directory absent"); return directories.get(file); },
-    statfsSync(file) { statCalls.push(file); if (!stats.has(file)) throw new Error("fixture mount vanished"); return stats.get(file); },
+    accessSync(file) {
+      if (!files.has(file)) throw new Error("fixture file absent");
+    },
+    readdirSync(file) {
+      if (!directories.has(file)) throw new Error("fixture directory absent");
+      return directories.get(file);
+    },
+    statfsSync(file) {
+      statCalls.push(file);
+      if (!stats.has(file)) throw new Error("fixture mount vanished");
+      return stats.get(file);
+    },
   };
-  const system = { hostname: () => "container-host", cpus: () => [{}, {}, {}, {}], uptime: () => 3600, loadavg: () => [1, 2, 3] };
-  const reader = createLinuxMetricsReader({ hostRoot: "/fixture", io, system, clock: () => now, sleep: async (ms) => { now += ms; } });
-  return { ...reader, files, directories, stats, statCalls, advance: (ms) => { now += ms; } };
+  const system = {
+    hostname: () => "container-host",
+    cpus: () => [{}, {}, {}, {}],
+    uptime: () => 3600,
+    loadavg: () => [1, 2, 3],
+  };
+  const reader = createLinuxMetricsReader({
+    hostRoot: "/fixture",
+    io,
+    system,
+    clock: () => now,
+    sleep: async (ms) => {
+      now += ms;
+    },
+  });
+  return {
+    ...reader,
+    files,
+    directories,
+    stats,
+    statCalls,
+    advance: (ms) => {
+      now += ms;
+    },
+  };
 }
 
 describe("shared Linux metrics", () => {
   it("keeps the public shape, host memory, first network baseline and host identity", async () => {
     const f = fixture();
     const result = await f.readSystemMetrics();
-    assert.deepEqual(Object.keys(result).sort(), ["cpuPercent", "memUsed", "memTotal", "memPercent", "disks", "load1", "load5", "load15", "uptime", "cpus", "network", "tempC"].sort());
+    assert.deepEqual(
+      Object.keys(result).sort(),
+      [
+        "cpuPercent",
+        "memUsed",
+        "memTotal",
+        "memPercent",
+        "disks",
+        "load1",
+        "load5",
+        "load15",
+        "uptime",
+        "cpus",
+        "network",
+        "tempC",
+      ].sort(),
+    );
     assert.equal(result.cpuPercent, 50);
     assert.equal(result.memTotal, 1024000);
     assert.equal(result.memUsed, 614400);
@@ -77,15 +127,25 @@ describe("shared Linux metrics", () => {
 
   it("deduplicates devices, decodes mounts, filters noise and skips vanished filesystems", async () => {
     const f = fixture();
-    f.files.set("/fixture/proc/1/mounts", [
-      "/dev/root /long/bind ext4 rw 0 0", "/dev/root / ext4 rw 0 0",
-      "tank/data /media/a\\040b zfs rw 0 0", "/dev/boot /boot ext4 rw 0 0",
-      "overlay /overlay overlay rw 0 0", "/dev/missing /gone ext4 rw 0 0",
-      "/dev/traversal /../outside ext4 rw 0 0", "/dev/relative relative ext4 rw 0 0",
-    ].join("\n"));
+    f.files.set(
+      "/fixture/proc/1/mounts",
+      [
+        "/dev/root /long/bind ext4 rw 0 0",
+        "/dev/root / ext4 rw 0 0",
+        "tank/data /media/a\\040b zfs rw 0 0",
+        "/dev/boot /boot ext4 rw 0 0",
+        "overlay /overlay overlay rw 0 0",
+        "/dev/missing /gone ext4 rw 0 0",
+        "/dev/traversal /../outside ext4 rw 0 0",
+        "/dev/relative relative ext4 rw 0 0",
+      ].join("\n"),
+    );
     f.stats.set("/fixture/media/a b", { blocks: 40, bfree: 10, bsize: 100 });
     const metrics = await f.readSystemMetrics();
-    assert.deepEqual(metrics.disks.map((disk) => disk.mount), ["/", "/media/a b"]);
+    assert.deepEqual(
+      metrics.disks.map((disk) => disk.mount),
+      ["/", "/media/a b"],
+    );
     assert.equal(metrics.disks[1].percent, 75);
     assert.equal(f.statCalls.includes("/outside"), false);
   });
@@ -107,7 +167,10 @@ describe("shared Linux metrics", () => {
   it("reports bits per second without loopback or malformed counters", async () => {
     const f = fixture();
     await f.readSystemMetrics();
-    f.files.set("/fixture/proc/net/dev", "lo: 99999 0 0 0 0 0 0 0 99999\neth0: 200 0 0 0 0 0 0 0 400\nbroken: NaN 0 0 0 0 0 0 0 -8\n");
+    f.files.set(
+      "/fixture/proc/net/dev",
+      "lo: 99999 0 0 0 0 0 0 0 99999\neth0: 200 0 0 0 0 0 0 0 400\nbroken: NaN 0 0 0 0 0 0 0 -8\n",
+    );
     f.advance(1000);
     assert.deepEqual((await f.readSystemMetrics()).network, { rxBps: 800, txBps: 1600 });
   });
@@ -129,7 +192,12 @@ describe("shared Linux metrics", () => {
 
   it("uses the hottest readable thermal zone and does not cache missing sensors", async () => {
     const f = fixture();
-    f.directories.set("/fixture/sys/class/thermal", ["thermal_zone0", "thermal_zone1", "thermal_zone2", "cooling_device0"]);
+    f.directories.set("/fixture/sys/class/thermal", [
+      "thermal_zone0",
+      "thermal_zone1",
+      "thermal_zone2",
+      "cooling_device0",
+    ]);
     f.files.set("/fixture/sys/class/thermal/thermal_zone0/temp", "43000\n");
     f.files.set("/fixture/sys/class/thermal/thermal_zone1/temp", "55123\n");
     f.files.set("/fixture/sys/class/thermal/thermal_zone2/temp", "NaN\n");

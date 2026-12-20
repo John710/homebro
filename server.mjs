@@ -216,7 +216,13 @@ export function createCpuSampler(read, options = {}) {
 }
 
 /** Shared Linux metrics reader; embedded unchanged into HomeBro's single runtime file. */
-export function createLinuxMetricsReader({ hostRoot = "/host", io = fs, system = os, clock = Date.now, sleep } = {}) {
+export function createLinuxMetricsReader({
+  hostRoot = "/host",
+  io = fs,
+  system = os,
+  clock = Date.now,
+  sleep,
+} = {}) {
   /** Filesystem types that are real storage; everything else (proc, tmpfs, overlay, ...) is skipped. */
   const REAL_FILESYSTEMS = new Set([
     "ext2",
@@ -397,7 +403,13 @@ export function createLinuxMetricsReader({ hostRoot = "/host", io = fs, system =
           const fields = rest.trim().split(/\s+/).map(Number);
           const received = fields[0];
           const sent = fields[8];
-          if (!Number.isSafeInteger(received) || !Number.isSafeInteger(sent) || received < 0 || sent < 0) continue;
+          if (
+            !Number.isSafeInteger(received) ||
+            !Number.isSafeInteger(sent) ||
+            received < 0 ||
+            sent < 0
+          )
+            continue;
           rx += received;
           tx += sent;
         }
@@ -419,7 +431,8 @@ export function createLinuxMetricsReader({ hostRoot = "/host", io = fs, system =
     const now = clock();
     const previous = prevNet;
     prevNet = { ...counters, at: now };
-    if (!previous || now <= previous.at || counters.rx < previous.rx || counters.tx < previous.tx) return null;
+    if (!previous || now <= previous.at || counters.rx < previous.rx || counters.tx < previous.tx)
+      return null;
     const seconds = (now - previous.at) / 1000;
     return {
       rxBps: Math.round(Math.max(0, ((counters.rx - previous.rx) * 8) / seconds)),

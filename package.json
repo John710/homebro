@@ -17,7 +17,8 @@
     "check": "biome check .",
     "format": "biome check --write .",
     "test:unit": "node scripts/test-unit.mjs",
-    "test": "npm run check && npm run test:unit"
+    "test:shared": "node scripts/check-suite.mjs",
+    "test": "npm run check && npm run test:unit && npm run test:shared"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10"

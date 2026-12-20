@@ -445,7 +445,11 @@ test("startup refuses whitespace-only token files before reaching Docker or list
   try {
     for (const value of ["   \n", "\t \r\n"]) {
       writeFileSync(file, value);
-      const result = await runOnce({ AGENT_TOKEN: "", AGENT_TOKEN_FILE: file, DOCKER_HOST: "unsupported-test://" });
+      const result = await runOnce({
+        AGENT_TOKEN: "",
+        AGENT_TOKEN_FILE: file,
+        DOCKER_HOST: "unsupported-test://",
+      });
       assert.equal(result.code, 1);
       assert.match(result.log, /AGENT_TOKEN_FILE is empty/);
       assert.doesNotMatch(result.log, /listening on|Unsupported DOCKER_HOST/);
