@@ -9,9 +9,7 @@
     "ignoreUnknown": true,
     "includes": ["**", "!**/node_modules"]
   },
-  "overrides": [
-    { "includes": ["scripts/suite-files.json"], "formatter": { "enabled": false } }
-  ],
+  "overrides": [{ "includes": ["scripts/suite-files.json"], "formatter": { "enabled": false } }],
   "formatter": {
     "enabled": true,
     "indentStyle": "space",
