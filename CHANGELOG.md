@@ -5,6 +5,8 @@ versions — [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-21
+
 - Reject whitespace-only agent token files before startup and clear inherited token-file settings in smoke fixtures.
 
 - Add an offline shared-source manifest gate and cross-repository drift/refresh contracts, including the CPU sampler embedded in HomeBro.
