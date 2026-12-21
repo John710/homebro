@@ -21,6 +21,6 @@
     "test": "npm run check && npm run test:unit && npm run test:shared"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10"
+    "@biomejs/biome": "2.6.11"
   }
 }
