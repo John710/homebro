@@ -5,6 +5,10 @@ versions — [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-21
+
+- Publish the multi-architecture image and release even when database and notification tests do not apply to HomeBro.
+
 ## [1.2.2] - 2026-12-21
 
 - Reject whitespace-only agent token files before startup and clear inherited token-file settings in smoke fixtures.
