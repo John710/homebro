@@ -7,6 +7,13 @@
 <p align="center">A lightweight agent that connects remote Linux hosts to HomeHub.</p>
 
 <p align="center">
+  <a href="https://github.com/John710/homebro/pkgs/container/homebro"><img alt="Docker Image" src="https://ghcr-badge.egpl.dev/john710/homebro/size?color=%2344cc11&amp;tag=latest&amp;label=image+size"></a>
+  <a href="https://github.com/John710/homebro/releases"><img alt="GitHub release" src="https://img.shields.io/github/v/release/John710/homebro?color=%2344cc11"></a>
+  <a href="https://github.com/John710/homebro/actions"><img alt="GitHub Actions" src="https://img.shields.io/github/actions/workflow/status/John710/homebro/docker.yml?label=build"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
+</p>
+
+<p align="center">
   <a href="#quick-start">Quick start</a>
   · <a href="docs/guide.md">Guide</a>
   · <a href="https://github.com/John710/homebro/releases">Releases</a>
