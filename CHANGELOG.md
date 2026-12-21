@@ -5,6 +5,10 @@ versions — [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.4] - 2026-12-22
+
+- Update shared GitHub Actions and Biome versions.
+
 ## [1.2.3] - 2026-12-21
 
 - Publish the multi-architecture image and release even when database and notification tests do not apply to HomeBro.
