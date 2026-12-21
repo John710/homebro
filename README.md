@@ -4,7 +4,7 @@
 
 <h1 align="center">HomeBro</h1>
 
-<p align="center">A lightweight agent that connects remote Linux hosts to HomeHub.</p>
+<p align="center">A lightweight agent that connects remote Linux hosts to <a href="https://github.com/John710/homehub">HomeHub</a>.</p>
 
 <p align="center">
   <a href="https://github.com/John710/homebro/pkgs/container/homebro"><img alt="Docker Image" src="https://ghcr-badge.egpl.dev/john710/homebro/size?color=%2344cc11&amp;tag=latest&amp;label=image+size"></a>
