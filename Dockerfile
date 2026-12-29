@@ -5,7 +5,7 @@
 FROM node:26-alpine3.25 AS node-runtime
 
 FROM alpine:3.25
-RUN apk add --no-cache ca-certificates libatomic libstdc++
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates libatomic libstdc++
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
 ARG SOURCE_REVISION=
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION

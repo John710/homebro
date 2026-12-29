@@ -5,6 +5,9 @@ versions вЂ” [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-29
+
+- Update the lint tool and apply Alpine security updates at build time.
 - Run HomeBro with the Node.js binary and its runtime libraries, without npm in the final image.
 
 ## [1.3.0] - 2026-12-29
