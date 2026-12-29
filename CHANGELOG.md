@@ -5,6 +5,12 @@ versions — [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-29
+
+- Advertise the HomeBro protocol version to authenticated health probes and record the source revision in build metadata.
+
+- Sample compose: add `mem_reservation` and a `cpus` limit next to the existing `mem_limit`, matching the suite server compose standard (the image healthcheck is unchanged), and pin the agent to a static address on an explicit subnet.
+
 ## [1.2.4] - 2026-12-22
 
 - Update shared GitHub Actions and Biome versions.

@@ -3,6 +3,8 @@
 #   docker build -t ghcr.io/john710/homebro:latest .
 
 FROM node:26-alpine
+ARG SOURCE_REVISION=
+LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 
 WORKDIR /app
 ENV NODE_ENV=production

@@ -687,6 +687,7 @@ async function handle(req, res) {
     if (authorized(req, url)) {
       sendJson(res, 200, {
         ok: true,
+        agentProtocol: 1,
         name: NAME,
         version: VERSION,
         host: hostName(),

@@ -46,3 +46,14 @@ services:
       - ALL
     pids_limit: 128
     mem_limit: 128m
+    mem_reservation: 64m
+    cpus: "0.50"
+    networks:
+      default:
+        ipv4_address: 172.31.0.2
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.31.0.0/24

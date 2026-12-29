@@ -45,6 +45,8 @@ docker compose up -d
 
 Add a **HomeBro** connection in [HomeHub](https://github.com/John710/homehub) with the agent URL (port `9101` by default) and the same token. Select it in a **System** or **Containers** widget.
 
+An authenticated health response includes the agent protocol version and reports Docker availability.
+
 ## Documentation
 
 - [Guide](docs/guide.md) — configuration, API and HomeHub integration.

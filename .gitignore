@@ -3,3 +3,19 @@ node_modules/
 .env
 .env.*
 !.env.example
+
+# Local development instructions and internal technical documentation
+AGENTS.md
+CLAUDE.md
+CLAUDE.local.md
+GEMINI.md
+TODO.md
+/.claude/
+/.codex/
+/.cursor/
+/.github/copilot-instructions.md
+/docs/adr/
+/docs/internal/
+/docs/technical/
+/docs/architecture.md
+/docs/product-brief.md
