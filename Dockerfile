@@ -1,8 +1,12 @@
-# HomeBro — a tiny standalone image for a remote host (for example a Raspberry Pi).
+# HomeBro вЂ” a tiny standalone image for a remote host (for example a Raspberry Pi).
 # It serves host metrics and a token-protected read-only Docker API facade; see README.md.
 #   docker build -t ghcr.io/john710/homebro:latest .
 
-FROM node:26-alpine
+FROM node:26-alpine3.25 AS node-runtime
+
+FROM alpine:3.25
+RUN apk add --no-cache ca-certificates libatomic libstdc++
+COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
 ARG SOURCE_REVISION=
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 

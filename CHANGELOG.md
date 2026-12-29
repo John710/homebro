@@ -1,9 +1,11 @@
 # Changelog
 
-All notable changes to HomeBro. Format — [Keep a Changelog](https://keepachangelog.com/),
-versions — [Semantic Versioning](https://semver.org/).
+All notable changes to HomeBro. Format вЂ” [Keep a Changelog](https://keepachangelog.com/),
+versions вЂ” [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+- Run HomeBro with the Node.js binary and its runtime libraries, without npm in the final image.
 
 ## [1.3.0] - 2026-12-29
 
@@ -77,7 +79,7 @@ versions — [Semantic Versioning](https://semver.org/).
 - `/health` is a public liveness probe (`{status: "ok"}`) like the other suite apps; the
   identity detail (hostname, Docker proof) is still reported to an authorized caller. The README
   says plainly that the answer cannot validate the token.
-- The reported version is read from `package.json` — no second hardcoded copy in `server.mjs`.
+- The reported version is read from `package.json` вЂ” no second hardcoded copy in `server.mjs`.
 - The Docker facade strips the agent's `token` query parameter before forwarding, so the secret
   no longer reaches the Docker daemon; the `..` guard now checks the path only, not the query.
 - The sample compose runs read-only, drops capabilities and refuses to start without
@@ -146,9 +148,9 @@ versions — [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- `GET /metrics` — host CPU, memory, disks, load average, uptime and CPU count, in the same shape
+- `GET /metrics` вЂ” host CPU, memory, disks, load average, uptime and CPU count, in the same shape
   HomeHub uses for its own host.
-- `GET /health` — liveness and whether the Docker API answers.
+- `GET /health` вЂ” liveness and whether the Docker API answers.
 - A read-only Docker API facade: every other path is forwarded to the Docker socket; the container
   start/stop/restart actions are allowed only with `AGENT_ALLOW_ACTIONS=1`.
 - Optional token protection (`AGENT_TOKEN`), accepted as a bearer header or a query parameter.
